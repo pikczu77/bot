@@ -470,6 +470,14 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   assert.ok(!guild.channels.cache.has(c.clubsmp.id) && guild.channels.cache.has(c.old.id));
   const { gunzipSync } = await import('node:zlib');
   assert.match(gunzipSync(fs.readFileSync(path.join(process.env.DATA_DIR, 'przebudowa', done.messages))).toString(), /ip serwera/);
+  // A channel the Community settings name: the setting moves to the staff chat first, then the channel goes.
+  const notices = makeChannel({ name: 'stare-pv' });
+  const really = notices.delete;
+  notices.delete = async () => { if (guild.publicUpdatesChannelId === notices.id) throw new Error('Cannot delete a channel required for community servers'); return really(); };
+  guild.publicUpdatesChannelId = notices.id;
+  guild.edit = async ({ publicUpdatesChannel }) => { guild.publicUpdatesChannelId = publicUpdatesChannel; };
+  assert.deepEqual((await cleanUp(client, guild, { channels: [notices.id] })).warnings, []);
+  assert.equal(guild.publicUpdatesChannelId, channelNamed(guild, '🛡️│ekipa-chat').id);
   // No copy of the messages, no deleting.
   c.old.messages.fetch = async () => { throw new Error('Missing Access'); };
   const refused = await cleanUp(client, guild, { channels: [c.old.id] });

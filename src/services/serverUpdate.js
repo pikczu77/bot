@@ -187,6 +187,17 @@ export async function listLeftovers(client, guild) {
   return { channels, categories, roles };
 }
 
+/** Discord keeps the channels its Community settings name. Before one of them goes, that setting moves to the channel of the plan. */
+async function freeCommunityChannels(guild, ids, attempt) {
+  const { channels = {} } = await getRebuildState(guild.id);
+  const usable = (id) => (id && !ids.includes(id) && guild.channels.cache.has(id) ? id : null);
+  const change = {};
+  if (ids.includes(guild.rulesChannelId) && usable(channels.rules)) change.rulesChannel = channels.rules;
+  if (ids.includes(guild.publicUpdatesChannelId) && usable(channels.staffChat)) change.publicUpdatesChannel = channels.staffChat;
+  if (ids.includes(guild.safetyAlertsChannelId) && usable(channels.staffChat)) change.safetyAlertsChannel = channels.staffChat;
+  if (Object.keys(change).length) await attempt('kanały Społeczności', () => guild.edit({ ...change, reason: REASON }));
+}
+
 const MAX_MESSAGES = 1000;
 async function readMessages(channel) {
   const messages = [];
@@ -224,6 +235,7 @@ export function cleanUp(client, guild, { channels = [], categories = [], roles =
     const file = path.join(path.dirname(getStorageFilePath()), 'przebudowa', `usuniete-${guild.id}-${new Date(now).toISOString().replace(/[:.]/g, '-')}.json.gz`);
     await fs.writeFile(file, await gzip(JSON.stringify({ guildId: guild.id, at: now, messages: copy })));
 
+    await freeCommunityChannels(guild, channels.filter((id) => !uncopied.has(id)), attempt);
     const deleted = { channels: [], categories: [], roles: [] };
     for (const id of channels) {
       if (uncopied.has(id)) continue;

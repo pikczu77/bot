@@ -1042,3 +1042,5 @@ change you make, so the next session knows what was done and why.
   - **After the first live update**: join questions, rules screen and the role order went through. Booster and supporter ranks had been skipped, because discord.js calls every managed role
     "not editable": `canEdit` in `serverRebuild.js` compares places instead. `FAQ_REV` and `DRAFT_REV` edit posts that are already on the server, `refreshStarter` (tagService) replaces taught
     answers that name a command that is gone.
+  - **Clean-up done live** (owner's yes to the full list): 19 old channels, 3 categories and 10 roles deleted. One channel was named in the Community settings and Discord kept it:
+    `freeCommunityChannels` moves such a setting to the channel of the plan first.
