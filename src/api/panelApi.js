@@ -22,7 +22,7 @@ import { getEconomyPrefix, getJoinToCreateConfig, getWelcomeConfig, saveJoinToCr
 import { getGuildTicketStats } from '../utils/database/tickets.js';
 import { TICKET_BUTTON_STYLES, buildPanelButtonRow, buildPanelEmbed } from '../commands/Ticket/modules/ticket_panel.js';
 import { validateChannelNameTemplate } from '../services/joinToCreateService.js';
-import { missingRoomPermissions, syncInterfaceMessage } from '../services/tempVoiceInterface.js';
+import { missingRoomPermissions, roomOptions, syncInterfaceMessage } from '../services/tempVoiceInterface.js';
 import { getColor, getCommandPrefix } from '../config/bot.js';
 import { backupChannelProblem, getBackupSettings, problemText, sendBackup, updateBackupSettings } from '../services/dataBackup.js';
 import { MESSAGE_MAX as BOOST_MESSAGE_MAX, defaultThanks, getBoostData, postBoostInfo, refreshBoostInfo } from '../services/serverBoost.js';
@@ -917,7 +917,8 @@ function tempVoiceView(config, guild) {
     triggerChannelId,
     nameTemplate: trAny(options.nameTemplate || config.channelNameTemplate),
     userLimit: options.userLimit ?? config.userLimit ?? 0,
-    bitrateKbps: Math.round((options.bitrate ?? config.bitrate ?? DEFAULT_VOICE_BITRATE) / 1000),
+    // As a room really gets it: a value from the time of more boosts is above today's limit.
+    bitrateKbps: Math.min(maxBitrateKbps(guild), Math.round((options.bitrate ?? config.bitrate ?? DEFAULT_VOICE_BITRATE) / 1000)),
     maxBitrateKbps: maxBitrateKbps(guild),
     interfaceChannelId,
     interfacePosted: Boolean(interfaceChannelId && config.interfaceMessageId),
@@ -2113,20 +2114,22 @@ export function createPanelRouter(client) {
 
   // The server plan (services/serverUpdate.js). Loaded here, because that module uses this file. The website has no way to these two.
   router.get('/guilds/:guildId/rebuild', route(async ({ guild }) => {
-    const { listLeftovers } = await import('../services/serverUpdate.js');
+    const { listLeftovers, zoneView } = await import('../services/serverUpdate.js');
     const { getRebuildState } = await import('../services/serverRebuild.js');
     const { status, startedAt, updatedAt, warnings, og, channels, roles } = await getRebuildState(guild.id);
-    return { status, startedAt, updatedAt, warnings, og: og ? { status: og.status, given: og.given, failed: og.failed } : null, channels, roles, leftovers: await listLeftovers(client, guild), roleOrder: [...guild.roles.cache.values()].sort((a, b) => b.position - a.position).map((role) => ({ id: role.id, name: role.name, position: role.position, raw: role.rawPosition ?? null, bot: role.id === guild.members.me?.roles?.highest?.id, managed: role.managed, members: role.members?.size ?? null })) };
+    return { status, startedAt, updatedAt, warnings, og: og ? { status: og.status, given: og.given, failed: og.failed } : null, channels, roles, leftovers: await listLeftovers(client, guild), zone: await zoneView(guild), roleOrder: [...guild.roles.cache.values()].sort((a, b) => b.position - a.position).map((role) => ({ id: role.id, name: role.name, position: role.position, raw: role.rawPosition ?? null, bot: role.id === guild.members.me?.roles?.highest?.id, managed: role.managed, members: role.members?.size ?? null })) };
   }));
   router.post('/guilds/:guildId/rebuild', route(async ({ guild, body }) => {
     if (body.confirm !== guild.id) throw new ApiError(400, 'confirm: the server ID is required');
-    const { cleanUp, runUpdate } = await import('../services/serverUpdate.js');
+    const { cleanUp, closeZone, resetEconomy, runUpdate } = await import('../services/serverUpdate.js');
+    if (body.action === 'zone') return closeZone(client, guild);
+    if (body.action === 'economy') return resetEconomy(client, guild);
     if (body.action === 'update') return runUpdate(client, guild);
     if (body.action === 'cleanup') {
       const ids = (field) => stringList(body[field] ?? [], field, { max: 200, itemMax: 20, pattern: SNOWFLAKE_RE });
       return cleanUp(client, guild, { channels: ids('channels'), categories: ids('categories'), roles: ids('roles') });
     }
-    throw new ApiError(400, 'action: update or cleanup expected');
+    throw new ApiError(400, 'action: update, cleanup, zone or economy expected');
   }));
 
   router.patch('/guilds/:guildId/klubis', route(({ guild, body }) => applyKlubis(guild, body)));
@@ -2173,6 +2176,22 @@ export function createPanelRouter(client) {
 
   router.patch('/guilds/:guildId/tickets', route(({ guild, body }) => applyTickets(client, guild, body)));
 
+  // Makes one room with the saved settings and deletes it at once: shows what Discord says without anyone joining a channel.
+  router.post('/guilds/:guildId/tempvoice/test', route(async ({ guild }) => {
+    const config = await getJoinToCreateConfig(client, guild.id);
+    const trigger = guild.channels.cache.get(config.triggerChannels[0]);
+    if (!config.enabled || !trigger) throw new ApiError(400, 'tempvoice: turned off, or the channel people join is gone');
+    const options = config.channelOptions?.[trigger.id] ?? {};
+    const missing = missingRoomPermissions(trigger);
+    try {
+      const room = await guild.channels.create({ ...roomOptions(trigger, { name: 'test', ownerId: guild.ownerId, userLimit: options.userLimit ?? config.userLimit ?? 0, bitrate: options.bitrate ?? config.bitrate }), reason: 'Panel: test of temporary channels' });
+      const made = { bitrateKbps: Math.round(room.bitrate / 1000), category: room.parent?.name ?? null };
+      await room.delete('Panel: test of temporary channels');
+      return { ok: true, missing, ...made };
+    } catch (error) {
+      return { ok: false, missing, error: String(error.message).slice(0, 500) };
+    }
+  }));
   router.patch('/guilds/:guildId/tempvoice', route(({ guild, body }) => applyTempVoice(client, guild, body)));
 
   // Role buttons (like the ProBot role message): the whole list of messages, posted right away.

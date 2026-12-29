@@ -1,4 +1,3 @@
-import { ChannelType } from 'discord.js';
 import {
     getJoinToCreateConfig, 
     registerTemporaryChannel, 
@@ -8,14 +7,11 @@ import {
 import { sanitizeInput } from '../utils/validation.js';
 import { logger } from '../utils/logger.js';
 import { handleMusicVoiceState } from '../services/music/musicVoiceState.js';
-import { deleteRoom, missingPermissionsText, missingRoomPermissions, roomOverwrites } from '../services/tempVoiceInterface.js';
+import { deleteRoom, missingPermissionsText, missingRoomPermissions, roomOptions } from '../services/tempVoiceInterface.js';
 import { t } from '../i18n/index.js';
 
 const channelCreationCooldown = new Map();
 const VOICE_CREATE_COOLDOWN_MS = 2000;
-const DEFAULT_VOICE_BITRATE = 64000;
-const MAX_VOICE_BITRATE = 384000;
-const MIN_VOICE_BITRATE = 8000;
 const MAX_CHANNEL_NAME_LENGTH = 100;
 const FALLBACK_CHANNEL_NAME = t('Voice Room');
 const MAX_TRACKED_COOLDOWNS = 10000;
@@ -163,7 +159,6 @@ if (now - lastCreation < VOICE_CREATE_COOLDOWN_MS) {
                 const nameTemplate = channelOptions.nameTemplate || config.channelNameTemplate || t("{username}'s Room");
                 
                 let userLimit = channelOptions.userLimit ?? config.userLimit ?? 0;
-                const bitrate = clampVoiceBitrate(channelOptions.bitrate ?? config.bitrate ?? DEFAULT_VOICE_BITRATE);
 
                 userLimit = Math.max(0, Math.min(99, userLimit || 0));
 
@@ -199,14 +194,7 @@ if (now - lastCreation < VOICE_CREATE_COOLDOWN_MS) {
                     return;
                 }
 
-                const tempChannel = await guild.channels.create({
-                    name: channelName,
-type: ChannelType.GuildVoice,
-                    parent: triggerChannel.parentId,
-userLimit: userLimit === 0 ? undefined : userLimit,
-                    bitrate: bitrate,
-                    permissionOverwrites: roomOverwrites(triggerChannel, member.id)
-                });
+                const tempChannel = await guild.channels.create(roomOptions(triggerChannel, { name: channelName, ownerId: member.id, userLimit, bitrate: channelOptions.bitrate ?? config.bitrate }));
 
                 await registerTemporaryChannel(client, guild.id, tempChannel.id, member.id, triggerChannel.id);
 
@@ -253,15 +241,6 @@ function sanitizeVoiceChannelName(inputName) {
         .trim();
 
     return safeName || FALLBACK_CHANNEL_NAME;
-}
-
-function clampVoiceBitrate(value) {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) {
-        return DEFAULT_VOICE_BITRATE;
-    }
-
-    return Math.max(MIN_VOICE_BITRATE, Math.min(MAX_VOICE_BITRATE, Math.floor(parsed)));
 }
 
 function cleanupCooldownEntries() {

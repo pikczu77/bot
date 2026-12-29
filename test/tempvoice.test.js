@@ -340,6 +340,19 @@ test('a bot without Priority Speaker still makes rooms', async (t) => {
   assert.deepEqual(allowOf(guild.id), ['Connect', 'Speak']);
 });
 
+test('a bitrate saved in the time of more boosts is cut to what the server may have now', async (t) => {
+  const { created } = limitBot(t, ['ViewChannel', 'Connect', 'Speak', 'PrioritySpeaker', 'ManageChannels', 'ManageRoles', 'MoveMembers']);
+  const config = await getJoinToCreateConfig(client, guild.id);
+  const before = structuredClone(config);
+  t.after(async () => { delete guild.maximumBitrate; await saveJoinToCreateConfig(client, guild.id, before); });
+  await saveJoinToCreateConfig(client, guild.id, { ...config, bitrate: 128_000, channelOptions: { [trigger.id]: { bitrate: 128_000 } } });
+  guild.maximumBitrate = 96_000;
+  await enterTrigger(person('Bez boostów'));
+  guild.maximumBitrate = 256_000;
+  await enterTrigger(person('Z boostami'));
+  assert.deepEqual(created.map((options) => options.bitrate), [96_000, 128_000]);
+});
+
 test('without the permissions for a room the member is told which ones', async (t) => {
   const { created } = limitBot(t, ['ViewChannel', 'Connect', 'ManageRoles', 'MoveMembers']);
   const owner = person('Pechowiec');

@@ -1044,3 +1044,8 @@ change you make, so the next session knows what was done and why.
     answers that name a command that is gone.
   - **Clean-up done live** (owner's yes to the full list): 19 old channels, 3 categories and 10 roles deleted. One channel was named in the Community settings and Discord kept it:
     `freeCommunityChannels` moves such a setting to the channel of the plan first.
+  - **Temporary rooms** (owner: "nie działa na przykład autokanał"): 128 kbps was saved while the server had more boosts, the limit is 96 now and Discord refuses the whole channel. `roomBitrate`
+    (tempVoiceInterface.js) cuts it to `guild.maximumBitrate` at every room. `POST /guilds/:id/tempvoice/test` makes one room and deletes it, so a failure shows without anyone joining.
+  - **Supporters' category** (owner: "tylko dla boosterów i faktycznych wspierających"): `limitZone` in `serverUpdate.js`, part of every update, or alone with `{ action: 'zone' }`. `GET .../rebuild` lists
+    under `zone` who sees each channel and who would lose it.
+  - **Economy reset** (owner: "Zresetuj wszystkim konta bankowe, zresetuj wszystko, co mają w swoim ekwipunku"): `{ action: 'economy' }`, snapshot first, levels stay. /saldo is "KONTO BANKOWE KLUBU".

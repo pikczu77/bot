@@ -22,7 +22,7 @@ const { updateWhitelistConfig } = await import('../src/services/minecraftWhiteli
 const { getWelcomeConfig, updateWelcomeConfig } = await import('../src/utils/database.js');
 const { getTagData, setResponders } = await import('../src/services/tagService.js');
 const { getAnnouncer } = await import('../src/services/announcer.js');
-const { cleanUp, listLeftovers, runUpdate } = await import('../src/services/serverUpdate.js');
+const { cleanUp, closeZone, listLeftovers, resetEconomy, runUpdate } = await import('../src/services/serverUpdate.js');
 const { getChatSettings } = await import('../src/services/chatEngagement.js');
 const { runWithLocale } = await import('../src/i18n/index.js');
 const rebuild = await import('../src/services/serverRebuild.js');
@@ -77,7 +77,7 @@ function liveGuild(name, { botPermissions = [P.Administrator] } = {}) {
   const makeChannel = (options) => {
     const channel = {
       id: snowflake(), guild, client, name: options.name, type: options.type ?? ChannelType.GuildText, parentId: options.parent ?? null, topic: options.topic ?? null,
-      rawPosition: place += 1, sent: [], posts: [], permissionOverwrites: { cache: overwriteMap(options.permissionOverwrites) },
+      rawPosition: place += 1, sent: [], posts: [], permissionOverwrites: { cache: overwriteMap(options.permissionOverwrites), set: async (list) => { channel.permissionOverwrites.cache = overwriteMap(list); } },
       isTextBased: () => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type), isThread: () => false,
       permissionsFor: (target) => {
         if (target?.id === guild.members.me.id) return new PermissionsBitField(PermissionsBitField.All);
@@ -391,9 +391,14 @@ test('OG goes on after a restart and stops when Discord refuses every time', asy
 test('the update: money stays, deleted things stay deleted, renamed ones keep their name, everything is sorted', async () => {
   const { guild, c, r, people, makeRole, makeChannel } = pikczuClub();
   const zone = makeChannel({ name: 'Wspierający', type: ChannelType.GuildCategory });
-  const vip = makeChannel({ name: '💎｜czat', parent: zone.id });
-  const early = makeChannel({ name: '🎥｜sneak-peek', parent: zone.id });
-  for (const channel of [vip, early]) channel.permissionOverwrites.edit = async (id, change) => { channel.opened = [id, change]; };
+  const higher = makeRole({ name: 'Wspierający+', extra: { managed: true, editable: false, position: 48, tags: { integrationId: '9' } } });
+  // The chat was open to everyone, to a rank and to one person; the early films were kept from the lowest supporters.
+  const vip = makeChannel({ name: '💎｜czat', parent: zone.id, permissionOverwrites: [
+    { id: guild.id, allow: [P.ViewChannel] }, { id: r.useless.id, allow: [P.ViewChannel] }, { id: people.ola.id, type: 1, allow: [P.ViewChannel] },
+    { id: r.supporter.id, allow: [P.ViewChannel, P.SendMessages, P.AddReactions] },
+  ] });
+  const early = makeChannel({ name: '🎥｜sneak-peek', parent: zone.id, permissionOverwrites: [{ id: guild.id, deny: [P.ViewChannel, P.SendMessages] }, { id: r.supporter.id, deny: [P.ViewChannel] }, { id: higher.id, allow: [P.ViewChannel] }] });
+  const talk = makeChannel({ name: '📞｜Gierki', type: ChannelType.GuildVoice, parent: zone.id });
   await run(() => rebuild.runRebuild(client, guild, { flags: 'el' }));
   await rebuild.startOg(client, guild);
   // What the version before left behind: own ranks of two people, a film ping, the fan art channel as fan art.
@@ -438,7 +443,19 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   assert.equal(parentName(guild, guild.channels.cache.get(old.media)), '💬 SPOŁECZNOŚĆ');
   assert.equal(guild.channels.cache.get(old.fanart).name, '🏆│wyróżnione', 'the old channel with its pictures');
   assert.ok(channelNamed(guild, '💌│fanart') && channelNamed(guild, '💌│fanart').id !== old.fanart);
-  assert.deepEqual([vip.opened[0], early.opened], [r.booster.id, undefined], 'boosters see the chat, not the early films');
+  // The zone: boosters, supporters and the club, nobody else.
+  const club = (await rebuild.getRebuildState(guild.id)).roles.club;
+  const entry = (channel, id) => channel.permissionOverwrites.cache.get(id);
+  for (const channel of [zone, vip, early, talk]) {
+    assert.ok(entry(channel, guild.id).deny.has(P.ViewChannel) && !entry(channel, guild.id).allow.has(P.ViewChannel), channel.name);
+    for (const id of [r.booster.id, higher.id, club]) assert.ok(entry(channel, id).allow.has(P.ViewChannel), `${channel.name} ${id}`);
+    assert.deepEqual([...channel.permissionOverwrites.cache.keys()].sort(), [guild.id, r.booster.id, r.supporter.id, higher.id, club, guild.members.me.id].sort(), channel.name);
+  }
+  assert.ok(entry(vip, r.booster.id).allow.has([P.SendMessages, P.AddReactions]), 'boosters get what the supporters have');
+  assert.ok(entry(early, r.supporter.id).deny.has(P.ViewChannel) && !entry(early, r.supporter.id).allow.has(P.ViewChannel), 'a limit set by hand stays');
+  assert.ok(entry(early, guild.id).deny.has(P.SendMessages) && entry(early, club).allow.has(P.SendMessages) && !entry(early, r.booster.id).allow.has(P.SendMessages));
+  assert.ok(entry(talk, r.booster.id).allow.has(P.Connect) && entry(talk, guild.id).deny.has(P.Connect));
+  assert.deepEqual((await run(() => closeZone(client, guild))).removed, [], 'nothing left to shut out');
 
   assert.deepEqual([edits.length, edits[0].includes('z pingiem dla wszystkich') || edits.some((text) => text.includes('z pingiem dla wszystkich')), edits.includes('Jak zarabiać klub coinsy ❓'), faq.posts.length], [3, true, true, 8]);
   const answers = Object.fromEntries((await getTagData(guild.id, { fresh: true })).responders.map((entry) => [entry.trigger, entry.responses]));
@@ -455,6 +472,16 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   const count = guild.channels.cache.size;
   assert.deepEqual((await run(() => runUpdate(client, guild))).warnings, ['rola ⚡ Oski: ma 1 osób, zostawiam']);
   assert.equal(guild.channels.cache.size, count);
+
+  // Only the economy starts again: levels stay, and the snapshot holds what was there.
+  const { saveUserLevelData, getUserLevelData } = await import('../src/services/leveling/leveling.js');
+  await saveUserLevelData(client, guild.id, people.ola.id, { ...(await getUserLevelData(client, guild.id, people.ola.id)), level: 7 });
+  const again = await resetEconomy(client, guild);
+  assert.ok(again.accounts >= 1);
+  const fresh = await getEconomyData(client, guild.id, people.ola.id);
+  assert.notEqual(fresh.wallet, 777);
+  assert.equal((await getUserLevelData(client, guild.id, people.ola.id)).level, 7);
+  assert.match((await import('node:zlib')).gunzipSync(fs.readFileSync(path.join(process.env.DATA_DIR, 'przebudowa', again.snapshot.replace('serwer-', 'dane-')))).toString(), /"wallet":777/);
 
   // Clean-up: only what is not in the plan, with the messages written down first.
   const left = await listLeftovers(client, guild);

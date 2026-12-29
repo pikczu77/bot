@@ -382,9 +382,9 @@ export const GUIDE_EMBEDS = Object.freeze([
   {
     title: '💰 Zarabianie', color: '#2ecc71',
     description: [
-      '**/work**\nPracujesz: przepisz kod i dostań wypłatę.', '**/collect**\nDochód pasywny. Raz dziennie odbierasz monety za swoją najlepszą rangę.', '**/wyzwanie**\nZadanie na godzinę, na przykład 25 wiadomości.',
+      '**/work**\nPracujesz: przepisz kod i dostań wypłatę.', '**/collect**\nDochód pasywny. Raz dziennie odbierasz klub coinsy za swoją najlepszą rangę.', '**/wyzwanie**\nZadanie na godzinę, na przykład 25 wiadomości.',
       '**/shop**\nSklep: rangi na czas, własny kolor nicku i mnożnik XP.', '**/pay**\nPrzelew: możesz przelać komuś klub coinsy. Podatek 20%.', '**/saldo** i **/topka**\nTwoje konto i najbogatsi członkowie.',
-    ].join('\n\n').replace('odbierasz monety', 'odbierasz klub coinsy'),
+    ].join('\n\n'),
   },
   {
     title: '📈 Inwestowanie', color: '#2ecc71',

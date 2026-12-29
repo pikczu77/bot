@@ -103,7 +103,7 @@ export async function cryptoView({ client, guildId, user, coinId = 'BTC', notice
 }
 
 export const tradeForm = (action, coinId) => new ModalBuilder().setCustomId(`krypto:${action}:${coinId}`).setTitle(`${action === 'kup' ? 'Kup' : 'Sprzedaj'} ${coinId}`).addComponents(new ActionRowBuilder().addComponents(
-  new TextInputBuilder().setCustomId('ile').setLabel(action === 'kup' ? 'Za ile monet? (liczba albo "wszystko")' : 'Ile procent sprzedać? (1-100)').setStyle(TextInputStyle.Short).setMaxLength(12).setRequired(true),
+  new TextInputBuilder().setCustomId('ile').setLabel(action === 'kup' ? 'Za ile klub coinsów? (albo "wszystko")' : 'Ile procent sprzedać? (1-100)').setStyle(TextInputStyle.Short).setMaxLength(12).setRequired(true),
 ));
 
 /** Buy for `text` coins of the server or sell `text` percent. Returns the line to show. */
@@ -120,7 +120,7 @@ export async function trade({ client, guildId, userId, action, coinId, text }) {
     const own = holding(userData, coin.id);
     if (action === 'kup') {
       const spend = all ? Math.floor(userData.wallet || 0) : Math.floor(amount);
-      if (!(spend >= 1)) throw userError('Wpisz, za ile monet kupujesz, na przykład `500`.');
+      if (!(spend >= 1)) throw userError('Wpisz, za ile klub coinsów kupujesz, na przykład `500`.');
       if (spend > (userData.wallet || 0)) throw userError(`Masz w portfelu tylko ${money(guildId, userData.wallet || 0)}.`);
       const bought = spend / price;
       userData.wallet -= spend;

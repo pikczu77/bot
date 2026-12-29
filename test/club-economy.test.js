@@ -65,7 +65,7 @@ test('/saldo and /topka: the look from the film, private access, history of chan
   const ola = await person('ola', 34_064);
   const jan = await person('jan', 27_456, { bank: 50_000 });
   const view = await pl(() => accountView({ client, guildId: guild.id, viewer: ola.user, target: ola.user }));
-  for (const part of ['PIĘKNE KONTO BANKOWE', 'Portfel CRYPTO', 'Portfel STOCK', 'Majątek netto + inwestycje', '34 064 monet 🪙']) assert.ok(text(view).includes(part), part);
+  for (const part of ['KONTO BANKOWE KLUBU', 'Portfel CRYPTO', 'Portfel STOCK', 'Majątek netto + inwestycje', '34 064 monet 🪙']) assert.ok(text(view).includes(part), part);
   assert.equal(view.components[0].components[1].data.label, 'Dostęp: Publiczne');
   await toggleHidden(guild.id, ola.id);
   await assert.rejects(pl(() => accountView({ client, guildId: guild.id, viewer: jan.user, target: ola.user })), /dostęp prywatny/);
@@ -129,7 +129,7 @@ test('/crypto: real prices or no trade, 1% fee on a sale, no money out of nothin
   };
   const run = (action, value) => pl(() => trade({ client, guildId: guild.id, userId: ola.id, action, coinId: 'LTC', text: value }));
   await assert.rejects(run('kup', '5000'), /tylko 1 000/);
-  await assert.rejects(run('kup', '-5'), /za ile monet/);
+  await assert.rejects(run('kup', '-5'), /za ile klub coinsów/);
   await assert.rejects(run('sprzedaj', '50'), /Nie masz LTC/);
   assert.match(await run('kup', 'wszystko'), /Kupiono/);
   assert.equal(await walletOf(ola), 0);

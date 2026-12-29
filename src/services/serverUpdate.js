@@ -18,8 +18,8 @@ import { ARCHIVE_CATEGORY, CATEGORIES, CHANNELS, RETIRED_ROLE_KEYS } from '../co
 import { getStorageFilePath } from '../utils/fileStorage.js';
 import { logger } from '../utils/logger.js';
 import {
-  boosterRole, buildPlan, errorText, foldName, getRebuildState, isRebuilding, loadMembers, makeRoles, overwritesFor, postTexts, saveSnapshot, setOnboarding,
-  setRulesScreen, updateState, wireModules,
+  boosterRole, buildPlan, errorText, foldName, getRebuildState, isRebuilding, loadMembers, makeRoles, overwritesFor, postTexts, resetData, saveSnapshot, setOnboarding,
+  setRulesScreen, supporterRoles, updateState, wireModules,
 } from './serverRebuild.js';
 
 const gzip = promisify(gzipCallback);
@@ -57,17 +57,102 @@ async function migrateState(guild) {
   });
 }
 
-/** The zone of the supporters opens for boosters: the chat, the games channel and the voice room, not the early films. */
-const ZONE_CHANNELS = ['czat', 'gierki'];
-async function openZone(guild, attempt) {
-  const category = [...guild.channels.cache.values()].find((channel) => channel.type === ChannelType.GuildCategory && foldName(channel.name).startsWith('wspierajacy'));
-  const booster = boosterRole(guild);
-  if (!category) return null;
-  const inside = [...guild.channels.cache.values()].filter((channel) => channel.parentId === category.id && ZONE_CHANNELS.includes(foldName(channel.name)));
-  for (const channel of booster ? inside : []) {
-    await attempt(`strefa dla boosterów: ${channel.name}`, () => channel.permissionOverwrites.edit(booster.id, { ViewChannel: true, ...(isVoice(channel) ? { Connect: true } : { SendMessages: true, ReadMessageHistory: true }) }, { type: OverwriteType.Role, reason: REASON }));
+// ---------- the zone of the supporters ----------
+// Owner, 2026-12-29: "Kategoria wspierający ma być tylko dla boosterów i faktycznych wspierających". So the whole category is for the
+// booster rank, the ranks YouTube gives to channel members and the rank of the club. An overwrite of any other role or person that lets
+// them in goes away. A supporter rank that somebody shut out of a channel by hand stays out (films only for the higher ranks).
+
+const V = PermissionFlagsBits.ViewChannel;
+const C = PermissionFlagsBits.Connect;
+const zoneCategory = (guild) => [...guild.channels.cache.values()].find((channel) => channel.type === ChannelType.GuildCategory && foldName(channel.name).startsWith('wspierajacy')) ?? null;
+const zoneChannels = (guild, category) => [category, ...[...guild.channels.cache.values()].filter((channel) => channel.parentId === category.id).sort((a, b) => place(a) - place(b))];
+const zoneChat = (guild, category) => [...guild.channels.cache.values()].find((channel) => channel.parentId === category?.id && channel.type === ChannelType.GuildText && foldName(channel.name) === 'czat')?.id ?? null;
+
+/** The overwrites a channel of the zone should have, and whom that shuts out. */
+async function zonePlan(guild, channel, clubId) {
+  const everyone = guild.roles.everyone.id;
+  const me = guild.members.me.id;
+  const guests = [...supporterRoles(guild), boosterRole(guild)].filter(Boolean);
+  const inside = new Set([...guests.map((role) => role.id), clubId].filter(Boolean));
+  const voice = isVoice(channel);
+  const old = new Map([...channel.permissionOverwrites.cache.values()].map((entry) => [entry.id, { id: entry.id, type: entry.type, allow: entry.allow.bitfield, deny: entry.deny.bitfield }]));
+  const out = [];
+  const list = [];
+  for (const entry of old.values()) {
+    if (entry.id === everyone || entry.id === me || inside.has(entry.id)) continue;
+    const role = entry.type === OverwriteType.Role ? guild.roles.cache.get(entry.id) : null;
+    const member = entry.type === OverwriteType.Member ? guild.members.cache.get(entry.id) ?? await guild.members.fetch(entry.id).catch(() => null) : null;
+    const lets = entry.allow & (V | C);
+    if (!lets || role?.tags?.botId || member?.user.bot) list.push(entry);
+    else out.push({ id: entry.id, name: role ? role.name : member?.user.username ?? entry.id, person: !role });
   }
-  return inside.find((channel) => channel.type === ChannelType.GuildText && foldName(channel.name) === 'czat')?.id ?? null;
+  const shut = old.get(everyone) ?? { id: everyone, type: OverwriteType.Role, allow: 0n, deny: 0n };
+  list.push({ ...shut, allow: shut.allow & ~(V | C), deny: shut.deny | V | (voice ? C : 0n) });
+
+  const flags = PermissionFlagsBits;
+  const basic = channel.type === ChannelType.GuildCategory ? V : voice ? V | C | flags.Speak : V | flags.ReadMessageHistory;
+  // A rank without its own entry gets the same as the lowest supporter who may come in.
+  const model = guests.map((role) => old.get(role.id)).find((entry) => entry && entry.allow & V && !(entry.deny & V));
+  for (const role of guests) {
+    const own = old.get(role.id);
+    if (own && own.deny & V) { list.push(own); continue; }
+    const base = own ?? { allow: model?.allow ?? 0n, deny: model?.deny ?? 0n };
+    list.push({ id: role.id, type: OverwriteType.Role, allow: base.allow | basic, deny: base.deny & ~basic });
+  }
+  const full = basic | (voice || channel.type === ChannelType.GuildCategory ? 0n : flags.SendMessages | flags.AttachFiles | flags.EmbedLinks);
+  for (const id of [clubId, me].filter(Boolean)) {
+    const own = old.get(id) ?? { allow: 0n, deny: 0n };
+    list.push({ id, type: id === me ? OverwriteType.Member : OverwriteType.Role, allow: own.allow | full, deny: own.deny & ~full });
+  }
+  return { list, out };
+}
+
+const clubRoleId = async (guild) => { const id = (await getRebuildState(guild.id)).roles?.club; return guild.roles.cache.has(id) ? id : null; };
+
+/** Who sees the zone now, and who would lose it. Changes nothing. */
+export async function zoneView(guild) {
+  const category = zoneCategory(guild);
+  if (!category) return [];
+  const clubId = await clubRoleId(guild);
+  const roles = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id);
+  return Promise.all(zoneChannels(guild, category).map(async (channel) => ({
+    id: channel.id, name: channel.name,
+    everyone: Boolean(channel.permissionsFor(guild.roles.everyone)?.has(V)),
+    seenBy: roles.filter((role) => channel.permissionsFor(role)?.has(V)).map((role) => role.name),
+    shutOut: roles.filter((role) => channel.permissionOverwrites.cache.get(role.id)?.deny.has(V)).map((role) => role.name),
+    loses: (await zonePlan(guild, channel, clubId)).out,
+  })));
+}
+
+async function limitZone(guild, attempt) {
+  const category = zoneCategory(guild);
+  const removed = [];
+  if (!category) return { chat: null, removed };
+  const clubId = await clubRoleId(guild);
+  for (const channel of zoneChannels(guild, category)) {
+    const { list, out } = await zonePlan(guild, channel, clubId);
+    if (await attempt(`strefa wspierających: ${channel.name}`, async () => { await channel.permissionOverwrites.set(list, REASON); return true; })) removed.push(...out.map((entry) => ({ channel: channel.name, ...entry })));
+  }
+  return { chat: zoneChat(guild, category), removed };
+}
+
+/** Everybody starts again: wallets, bank, inventory, investments, bought ranks and lottery tickets. Levels stay. The snapshot before it holds all of it. */
+export function resetEconomy(client, guild, { now = Date.now() } = {}) {
+  return alone(guild, async () => {
+    const { name: snapshot } = await saveSnapshot(client, guild, now);
+    const { economy } = await resetData(client, guild, 'e');
+    return { snapshot, accounts: economy };
+  });
+}
+
+/** Only the zone, without the rest of an update. The snapshot before it keeps the old permissions. */
+export function closeZone(client, guild, { now = Date.now() } = {}) {
+  return alone(guild, async () => {
+    const { warnings, attempt } = collector(guild);
+    const { name: snapshot } = await saveSnapshot(client, guild, now);
+    const { removed } = await limitZone(guild, attempt);
+    return { snapshot, removed, warnings, zone: await zoneView(guild) };
+  });
 }
 
 async function tidyChannels(guild, plan, roles, saved, attempt) {
@@ -152,7 +237,7 @@ export function runUpdate(client, guild, { now = Date.now() } = {}) {
     await updateState(guild.id, (data) => { data.roles = roles; });
 
     const channels = await tidyChannels(guild, plan, roles, before, attempt);
-    channels.supporterChat = await openZone(guild, attempt);
+    channels.supporterChat = (await limitZone(guild, attempt)).chat;
     await updateState(guild.id, (data) => { data.channels = channels; data.updatedAt = now; });
 
     await wireModules(client, guild, { roles, channels, before, attempt });

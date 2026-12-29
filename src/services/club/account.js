@@ -30,8 +30,8 @@ export async function accountView({ client, guildId, viewer, target }) {
   const coinValue = coins.length ? cryptoValue(userData, prices) : 0;
   const net = wallet + bank;
   const embed = clubEmbed({
-    author: authorOf(target, `${target.username} | Konto bankowe`),
-    title: 'PIĘKNE KONTO BANKOWE',
+    author: authorOf(target, `${target.username} | Konto bankowe Klubu`),
+    title: 'KONTO BANKOWE KLUBU',
     description: `${own ? 'Twoje aktualne saldo' : 'Aktualne saldo'} i majątek w jednym miejscu.`,
     color: DARK_GREEN,
     thumbnail: target.displayAvatarURL?.({ size: 128 }) ?? null,
@@ -42,7 +42,7 @@ export async function accountView({ client, guildId, viewer, target }) {
       ['Portfel STOCK', shares.lines.length ? shares.lines.join('\n') : 'Brak akcji. Kup przez `/gielda`.', false],
       ['Wartość STOCK', money(guildId, shares.value)], ['Majątek netto + inwestycje', money(guildId, net + (coinValue ?? 0) + shares.value)],
     ],
-    footer: 'Bank Klubisia • /topka pokazuje topkę monet',
+    footer: 'Bank Klubu • /topka pokazuje najbogatszych',
   });
   const buttons = own ? [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`konto:historia:${target.id}`).setLabel('Historia transakcji').setStyle(ButtonStyle.Secondary),
@@ -77,7 +77,7 @@ export async function richestView({ client, guildId, viewer, by = 'wallet' }) {
     if (amount > 0) list.push({ id: key.slice(prefix.length), amount });
   }
   list.sort((a, b) => b.amount - a.amount);
-  if (!list.length) throw userError('Nikt nie ma jeszcze monet. Zacznij od `/work`!');
+  if (!list.length) throw userError('Nikt nie ma jeszcze klub coinsów. Zacznij od `/work`!');
   const place = list.findIndex((entry) => entry.id === viewer.id) + 1;
   return {
     embeds: [clubEmbed({

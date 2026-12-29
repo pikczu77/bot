@@ -9,6 +9,7 @@ import {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
+    ChannelType,
     EmbedBuilder,
     MessageFlags,
     ModalBuilder,
@@ -53,6 +54,28 @@ const fromHiddenMessage = (interaction) => Boolean(interaction.message?.flags?.h
 // Discord refuses an overwrite that gives something the bot does not hold itself. Priority Speaker
 // is the usual one: without this filter a bot lacking it makes no room at all.
 const heldBy = (permissions, names) => names.filter((name) => permissions?.has(name));
+
+const DEFAULT_BITRATE = 64_000;
+const MIN_BITRATE = 8_000;
+// What a server without boosts may have. The limit falls when boosts end, and Discord then refuses the whole channel.
+const BASE_BITRATE = 96_000;
+export function roomBitrate(guild, wanted) {
+    const value = Number(wanted);
+    if (!Number.isFinite(value) || value <= 0) return DEFAULT_BITRATE;
+    return Math.max(MIN_BITRATE, Math.min(guild.maximumBitrate ?? BASE_BITRATE, Math.floor(value)));
+}
+
+// Everything Discord needs to make a room next to the channel people join.
+export function roomOptions(triggerChannel, { name, ownerId, userLimit = 0, bitrate }) {
+    return {
+        name,
+        type: ChannelType.GuildVoice,
+        parent: triggerChannel.parentId,
+        userLimit: userLimit || undefined,
+        bitrate: roomBitrate(triggerChannel.guild, bitrate),
+        permissionOverwrites: roomOverwrites(triggerChannel, ownerId),
+    };
+}
 
 // The permission overwrites of a new room: the bot keeps control of it, the owner and everyone get in.
 export function roomOverwrites(triggerChannel, ownerId) {
