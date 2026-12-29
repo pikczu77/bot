@@ -398,7 +398,7 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
     { id: r.supporter.id, allow: [P.ViewChannel, P.SendMessages, P.AddReactions] },
   ] });
   const early = makeChannel({ name: '🎥｜sneak-peek', parent: zone.id, permissionOverwrites: [{ id: guild.id, deny: [P.ViewChannel, P.SendMessages] }, { id: r.supporter.id, deny: [P.ViewChannel] }, { id: higher.id, allow: [P.ViewChannel] }] });
-  const talk = makeChannel({ name: '📞｜Gierki', type: ChannelType.GuildVoice, parent: zone.id });
+  const talk = makeChannel({ name: '📞｜Gierki', type: ChannelType.GuildVoice, parent: zone.id, permissionOverwrites: [{ id: r.supporter.id, deny: [P.ViewChannel] }, { id: higher.id, deny: [P.ViewChannel] }] });
   await run(() => rebuild.runRebuild(client, guild, { flags: 'el' }));
   await rebuild.startOg(client, guild);
   // What the version before left behind: own ranks of two people, a film ping, the fan art channel as fan art.
@@ -448,12 +448,13 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   const entry = (channel, id) => channel.permissionOverwrites.cache.get(id);
   for (const channel of [zone, vip, early, talk]) {
     assert.ok(entry(channel, guild.id).deny.has(P.ViewChannel) && !entry(channel, guild.id).allow.has(P.ViewChannel), channel.name);
-    for (const id of [r.booster.id, higher.id, club]) assert.ok(entry(channel, id).allow.has(P.ViewChannel), `${channel.name} ${id}`);
-    assert.deepEqual([...channel.permissionOverwrites.cache.keys()].sort(), [guild.id, r.booster.id, r.supporter.id, higher.id, club, guild.members.me.id].sort(), channel.name);
+    for (const id of [higher.id, club, ...(channel === early ? [] : [r.booster.id, r.supporter.id])]) assert.ok(entry(channel, id).allow.has(P.ViewChannel) && !entry(channel, id).deny.has(P.ViewChannel), `${channel.name} ${id}`);
+    const others = [...channel.permissionOverwrites.cache.keys()].filter((id) => ![guild.id, r.booster.id, r.supporter.id, higher.id, club, r.owner.id, guild.members.me.id].includes(id));
+    assert.deepEqual(others, [], channel.name);
   }
   assert.ok(entry(vip, r.booster.id).allow.has([P.SendMessages, P.AddReactions]), 'boosters get what the supporters have');
   assert.ok(entry(early, r.supporter.id).deny.has(P.ViewChannel) && !entry(early, r.supporter.id).allow.has(P.ViewChannel), 'a limit set by hand stays');
-  assert.ok(entry(early, guild.id).deny.has(P.SendMessages) && entry(early, club).allow.has(P.SendMessages) && !entry(early, r.booster.id).allow.has(P.SendMessages));
+  assert.ok(entry(early, guild.id).deny.has(P.SendMessages) && entry(early, club).allow.has(P.SendMessages) && !entry(early, r.booster.id), 'the early films stay for the higher ranks');
   assert.ok(entry(talk, r.booster.id).allow.has(P.Connect) && entry(talk, guild.id).deny.has(P.Connect));
   assert.deepEqual((await run(() => closeZone(client, guild))).removed, [], 'nothing left to shut out');
 
