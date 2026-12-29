@@ -202,3 +202,95 @@ export async function renderProfileCard(data) {
 
   return card.encode('png');
 }
+
+
+export const LEVEL_CARD_WIDTH = 900;
+export const LEVEL_CARD_HEIGHT = 230;
+
+/**
+ * The picture under a level-up on the level channel (2026-12-29). `data`: { name, avatarUrl | avatarBuffer, accent, level,
+ * levelLabel, rank, xp, xpNeeded, xpText }. Returns a PNG buffer or null.
+ */
+export async function renderLevelCard(data) {
+  const canvas = await loadCanvas();
+  if (!canvas) return null;
+  const { createCanvas, loadImage } = canvas;
+  const card = createCanvas(LEVEL_CARD_WIDTH, LEVEL_CARD_HEIGHT);
+  const ctx = card.getContext('2d');
+  const accent = data.accent || '#2ecc71';
+
+  roundRect(ctx, 0, 0, LEVEL_CARD_WIDTH, LEVEL_CARD_HEIGHT, 28);
+  ctx.save();
+  ctx.clip();
+  const background = ctx.createLinearGradient(0, 0, LEVEL_CARD_WIDTH, LEVEL_CARD_HEIGHT);
+  background.addColorStop(0, '#0B0F19');
+  background.addColorStop(1, '#161D30');
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, LEVEL_CARD_WIDTH, LEVEL_CARD_HEIGHT);
+  // A slanted block in the colour of the rank behind the number.
+  ctx.beginPath();
+  ctx.moveTo(LEVEL_CARD_WIDTH - 230, 0);
+  ctx.lineTo(LEVEL_CARD_WIDTH, 0);
+  ctx.lineTo(LEVEL_CARD_WIDTH, LEVEL_CARD_HEIGHT);
+  ctx.lineTo(LEVEL_CARD_WIDTH - 290, LEVEL_CARD_HEIGHT);
+  ctx.closePath();
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.restore();
+
+  const size = 150;
+  const ax = 40;
+  const ay = 40;
+  ctx.beginPath();
+  ctx.arc(ax + size / 2, ay + size / 2, size / 2 + 6, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  const buffer = data.avatarBuffer ?? await fetchAvatar(data.avatarUrl);
+  const image = buffer ? await loadImage(buffer).catch(() => null) : null;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(ax + size / 2, ay + size / 2, size / 2, 0, Math.PI * 2);
+  ctx.clip();
+  if (image) {
+    ctx.drawImage(image, ax, ay, size, size);
+  } else {
+    ctx.fillStyle = '#2A3352';
+    ctx.fillRect(ax, ay, size, size);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 76px ${FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(data.name ?? '?').slice(0, 1).toUpperCase(), ax + size / 2, ay + size / 2 + 4);
+  }
+  ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  const left = 225;
+  const right = LEVEL_CARD_WIDTH - 310;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 40px ${FAMILY}`;
+  ctx.fillText(fit(ctx, data.name, right - left), left, 92);
+  ctx.fillStyle = '#AEB6CC';
+  ctx.font = `400 22px ${FAMILY}`;
+  ctx.fillText(fit(ctx, data.rank ?? '', right - left), left, 126);
+  roundRect(ctx, left, 150, right - left, 22, 11);
+  ctx.fillStyle = '#FFFFFF1F';
+  ctx.fill();
+  const share = data.xpNeeded > 0 ? Math.max(0, Math.min(1, data.xp / data.xpNeeded)) : 0;
+  roundRect(ctx, left, 150, Math.max(22, (right - left) * share), 22, 11);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.fillStyle = '#8E97B0';
+  ctx.font = `400 17px ${FAMILY}`;
+  ctx.fillText(data.xpText ?? '', left, 198);
+
+  const centre = LEVEL_CARD_WIDTH - 125;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0B0F19';
+  ctx.font = `700 24px ${FAMILY}`;
+  ctx.fillText(data.levelLabel ?? '', centre, 72);
+  ctx.font = `800 ${data.level > 99 ? 84 : 108}px ${FAMILY}`;
+  ctx.fillText(String(data.level), centre, 172);
+  return card.encode('png');
+}

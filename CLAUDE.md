@@ -136,6 +136,21 @@ change you make, so the next session knows what was done and why.
 - Economy statistics (since 2026-11-01): `src/services/economyStats.js`. `setEconomyData` reports every change of cash + bank through `noteMoneyChange`, so a new command needs nothing extra. Source = the trace context (`command` of `runWithTraceContext`: slash name or custom id, `job:<name>` from `startFeatureJobs`, `panel` from the panel API, the command name for prefix commands, no trace = `chat`). Add an alias in `SOURCE_ALIASES` when a custom id's first word is not the command's name, and a label in `ESRC` in pikczu `bot.html` for a job or a special source. Store `guild:{id}:economy-stats`, job `economy_stats`, `GET /api/v1/guilds/:id/economy/stats`. Member deletions (leaving, panel reset) are not counted as money out, only the snapshot sees them.
 - Boosting the server (since 2026-11-01): `src/services/serverBoost.js`, `/booster info`, panel module "Boost serwera" (API `serverboost`, id `boost` in `bot.html`). Not `/boosty` (x2 potions, `services/boosts.js`): different thing, similar word. Settings `settings.serverBoost` { enabled, channelId, message, cashReward, pack, moneyPercent, xpPercent, eventMinutes }. Member flag `userData.serverBooster`: read by `serverBoostPercent` in `scaleEarnings` and `earningsLine`, and by `xpBoostFactor`. Store `guild:{id}:server-boost` (`members[id]` = active, since, nextRewardAt, rewards, lastThanksAt, lastEventAt, roleId, roleChangedAt). `processBooster` is the one place that decides; it is called from `guildMemberUpdate`, the system message of a boost in `featureMessages.js` (`BOOST_MESSAGE_TYPES`) and the job `server_boost` (every 10 min; `guild.members.fetch()` once an hour, because `guildMemberUpdate` does not fire for an uncached member). All can fire for one boost, so decisions are made and saved inside the `#server-boost` lock, before the member's lock. `nextRewardAt` survives the end of a boost, so off and on pays nothing extra. Money is traced as `job:server_boost` for the statistics. Stat `boostRewards` drives the badges `server_booster` and `loyal_booster`. No own role: `/booster rola` was removed on 2026-11-01, see the change log; do not offer it again. Info message "Co daje boost serwera?" (`boostInfoMessage`, `postBoostInfo`, `refreshBoostInfo`; store field `info` { channelId, messageId }): posted from the panel (`postInfo: channelId`), every other panel save edits it, button `booster:status` (`interactions/buttons/economy/booster.js`) = `/booster info` privately. `perkLines` lives in the service and feeds both. Tests: `test/server-boost.test.js`.
 
+## Server rebuild map
+- `/bot przebuduj` and `/bot cofnij` (since 2026-12-29, server owner and bot owners only): `src/commands/Core/modules/przebuduj.js`, custom ids `przebudowa:*`
+  (`interactions/buttons/core/rebuild.js`, `interactions/modals/core/rebuild.js`). Engine `src/services/serverRebuild.js`; what the server looks like
+  (channels, roles, permissions, texts, prices) is data in `src/config/serverBlueprint.js`, Polish only.
+- `buildPlan` changes nothing. Channels are matched by folded name (`aliases`), then by the job a module gives them (`readBindings`), so their history stays.
+  Nothing with messages is deleted: unknown channels go to the hidden `📦 ARCHIWUM`. `KEEP_CATEGORIES` (Club SMP, tickets) and `keepSet` (whitelist, console,
+  counting, temporary rooms, event ranks) are never touched. Flags `e` economy, `l` levels, `r` old roles, `a` archive.
+- First step = snapshot in `data/przebudowa/` (read back before anything changes) and a copy on #kopie. `undoRebuild` uses it: deleted roles get new IDs.
+- Modules are wired through `PANEL_MODULES` in `panelApi.js` (the same checks as a save in the panel). A failed piece is a warning, the rest goes on.
+- OG: everyone who joined before `og.cutoff`, in the background, resumed at start (`resumeRebuild`), given back to those who return (`restoreOg` in `guildMemberAdd`).
+- Activity (`src/services/activity.js`, `/aktywni`): message 3 points, voice minute 1; Monday 18:00 the best three get role, money, x2 XP; channel "Król dnia".
+  `/wyzwanie`: `src/services/challenge.js`. `/zbierz`: `src/services/roleIncome.js`, settings `income.roles`, `commands.collect`, `commands.challenge`.
+- Level-up picture: `renderLevelCard` in `profileCard.js`, only on the picked level channel. Level role names: "LVL 10 · Title" (`levelFromRoleName` reads both forms).
+- Tests: `test/server-rebuild.test.js` (a mock server that really changes), `test/activity.test.js`.
+
 ## Klubiś (the bot answers messages)
 - Since 2026-11-01: `src/services/klubis.js`, skills `src/config/klubisReplies.js` (Polish only, clean for young members), panel module "Klubiś pisze"
   (API `klubis`). Store `guild:{id}:klubis` { enabled, mentions, phrases, chance, cooldownMinutes, channels }. Called = a mention (also of the bot's
@@ -982,3 +997,13 @@ change you make, so the next session knows what was done and why.
     saved per server. My decisions: cash, not bank (the bank holds 10,000 without upgrades); both servers (the owner said "każdemu");
     members who join later get nothing. Tried first without a restart (Discord member list + panel API `mode: add`), but the bot token
     in the owner's key file is an old one. Test: `test/money-gift.test.js`.
+- **2026-12-29** (owner, voice message plus a film of other servers, the first one = Wyspa xDeusha: "Przerób wszystkie kanały, wszystkie role, zrób w ogóle cały
+  reset Discorda, ekonomii ... Wszystkim, którzy są na Discordzie teraz, daj rangę OG ... przerób wszystkie rangi, żeby miały dobre permisje"). Live after the owner
+  restarts the bot and runs `/bot przebuduj`. 87 commands, new: `/zbierz`, `/wyzwanie`, `/aktywni`; `/bot` got `przebuduj` and `cofnij`.
+  - Taken from the film: few categories, ping roles picked by members, onboarding questions, perks per level (pictures from 5, links from 10), money for ranks,
+    an hourly challenge, prizes for activity, a "king of the day" channel, level-up pictures, FAQ as a forum.
+  - Why a command and not a script: the bot token on the owner's PC is an old one, so only the live bot can change the server. The owner sees the plan first.
+  - My decisions: archive instead of deleting channels; admin and moderator without Administrator; no age or sex question in the onboarding (public roles of
+    minors); no trap channel that kicks; the announcement is only a draft on the staff chat; all names, amounts and prices in the blueprint.
+  - `GET /guilds/:id` of the panel API also returns `bot` { id, name, avatar }: pikczu.pl/bot uses it when the site's own Discord token is out of date.
+  - Not tested against real Discord: onboarding limits, forum creation, role order, the speed of giving OG to about 2,700 people.

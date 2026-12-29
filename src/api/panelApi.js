@@ -1931,6 +1931,35 @@ async function applyPrefix(client, guild, body) {
   return prefixView(await getGuildConfig(client, guild.id));
 }
 
+/** Take a channel that already shows the member count and let the counter write into it. */
+async function adoptCounter(client, guild, channelId, name) {
+  requireChannelOfType(guild, channelId, 'channelId', ChannelType.GuildVoice, 'voice channel');
+  const counters = await getServerCounters(client, guild.id);
+  const counter = { id: Date.now().toString(), type: 'members', channelId, guildId: guild.id, createdAt: new Date().toISOString(), enabled: true, name: normalizeCounterNameTemplate(name) };
+  await saveServerCounters(client, guild.id, [...counters, counter]);
+  await updateCounter(client, guild, counter);
+  return serverStatsView(client, guild);
+}
+
+/** The modules by name, for the server rebuild (services/serverRebuild.js): the same checks as a save in the panel. */
+export const PANEL_MODULES = Object.freeze({
+  welcome: applyWelcome,
+  autorole: applyAutoRole,
+  tickets: applyTickets,
+  tempvoice: applyTempVoice,
+  leveling: applyLeveling,
+  logging: applyLogging,
+  economy: applyEconomy,
+  backup: applyBackup,
+  automod: (client, guild, body) => applyAutomod(guild, body),
+  selfroles: (client, guild, body) => applySelfRoles(guild, body),
+  mediachannels: (client, guild, body) => applyMediaChannels(guild, body),
+  chat: (client, guild, body) => applyChat(guild, body),
+  serverboost: (client, guild, body) => applyServerBoost(guild, body),
+  klubis: (client, guild, body) => applyKlubis(guild, body),
+  adoptCounter,
+});
+
 export function createPanelRouter(client) {
   const apiKey = (process.env.PANEL_API_KEY ?? '').trim();
   if (!apiKey) return null;
@@ -1975,6 +2004,8 @@ export function createPanelRouter(client) {
 
   router.get('/guilds/:guildId', route(async ({ guild }) => ({
     ...guildSummary(guild),
+    // The site shows this when its own Discord token is out of date.
+    bot: { id: client.user?.id ?? null, name: client.user?.displayName ?? client.user?.username ?? null, avatar: client.user?.displayAvatarURL?.({ size: 64 }) ?? null },
     language: await getGuildLocale(client, guild.id),
     channels: [...guild.channels.cache.values()]
       .filter((channel) => TEXT_CHANNEL_TYPES.has(channel.type))

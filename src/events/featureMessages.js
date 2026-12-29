@@ -11,6 +11,8 @@ import { handleSeasonMessage } from '../services/seasonalEvents.js';
 import { BOOST_MESSAGE_TYPES, handleBoostMessage } from '../services/serverBoost.js';
 import { bumpSticky, handleTagMessage } from '../services/tagService.js';
 import { handleKlubisMessage } from '../services/klubis.js';
+import { noteMessage } from '../services/activity.js';
+import { noteChallengeMessage } from '../services/challenge.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { logger } from '../utils/logger.js';
 
@@ -35,6 +37,12 @@ export default {
     try {
       if (await runAutomod(message)) return;
       noteQuizActivity(message);
+      const guildConfig = await getGuildConfig(client, message.guild.id);
+      const prefix = guildConfig?.prefix || getCommandPrefix();
+      // The activity ranking and the hourly challenge; commands do not count.
+      if (!message.content?.startsWith(prefix) && await noteMessage(message)) {
+        await noteChallengeMessage(message).catch((error) => logger.warn(`Challenge failed: ${error.message}`));
+      }
       // The Minecraft nick, console and chat channels handle every message themselves.
       if (await handleWhitelistMessage(message)) return;
       if (await handleConsoleMessage(message)) return;
@@ -46,8 +54,6 @@ export default {
       // Main chat: activity for drops and the Dead Chat ping, catching a drop.
       if (await handleChatMessage(message)) return;
 
-      const guildConfig = await getGuildConfig(client, message.guild.id);
-      const prefix = guildConfig?.prefix || getCommandPrefix();
       // Answers taught in the panel first, then Klubiś's own (services/klubis.js).
       if (!await handleTagMessage(message, prefix)) await handleKlubisMessage(message, { prefix });
       await bumpSticky(message);

@@ -59,7 +59,8 @@ test('commands removed on 2026-10-11 stay removed; /poziom shows the level', asy
   // 64 on 2026-10-14 morning; then /hajs /ruletka /blackjack /slots /ekwipunek and /randka /slub.
   // 2026-10-26: /misje /osiagniecia /wymiana /wordle /quiz, then /napad, then /profil, then /loteria /pojedynek.
   // 2026-10-30: nine panel-only commands went. 2026-11-02: /loteria went.
-  assert.equal(client.commands.size, 84);
+  // 2026-12-29: /zbierz /wyzwanie /aktywni.
+  assert.equal(client.commands.size, 87);
 
   const text = replyText(await run('poziom', { member: regular }));
   assert.match(text, /Zwykly/);

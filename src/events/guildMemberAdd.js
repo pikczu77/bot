@@ -8,6 +8,7 @@ import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 import { resolveMemberJoin } from '../services/inviteService.js';
 import { autoRoleDelayFor, autoRolesFor, getAutoRoleSettings } from '../services/autoRoleService.js';
+import { restoreOg } from '../services/serverRebuild.js';
 import { t } from '../i18n/index.js';
 
 export default {
@@ -68,6 +69,9 @@ export default {
             }
         }
         
+        // An OG who left and came back.
+        await restoreOg(member).catch((error) => logger.debug(`OG not restored for ${user.id}: ${error.message}`));
+
         if (config?.verification?.enabled || config?.verification?.autoVerify?.enabled) {
             await handleVerification(member, guild, config.verification, member.client);
         }

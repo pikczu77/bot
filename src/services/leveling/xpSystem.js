@@ -10,6 +10,7 @@ import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { getEconomySettings, money, scaleEarnings } from '../economySettings.js';
 import { withEconomyLock } from '../economyUpgrades.js';
 import { recordProgress } from '../progress.js';
+import { renderLevelCard } from '../profileCard.js';
 import { t, trAny } from '../../i18n/index.js';
 
 /**
@@ -163,6 +164,21 @@ async function noteLevelBadges(client, guild, member, level) {
   }
 }
 
+// The picture goes only to a channel picked for level-ups; on the chat it would push the talk away.
+async function levelCardOf(guild, member, levelData, config) {
+  const rankId = Object.entries(config.roleRewards || {}).filter(([level]) => Number(level) <= levelData.level).sort(([a], [b]) => Number(b) - Number(a))[0]?.[1];
+  const rank = rankId ? guild.roles.cache.get(rankId) : null;
+  const needed = getXpForLevel(levelData.level);
+  const buffer = await renderLevelCard({
+    name: member.displayName ?? member.user.username,
+    avatarUrl: member.displayAvatarURL?.({ extension: 'png', size: 256 }) ?? null,
+    accent: /^#[0-9a-f]{6}$/i.test(rank?.hexColor ?? '') && rank.hexColor !== '#000000' ? rank.hexColor : null,
+    level: levelData.level, levelLabel: t('LEVEL'), rank: rank?.name ?? '', xp: levelData.xp, xpNeeded: needed,
+    xpText: t`${Math.max(0, needed - levelData.xp)} XP to level ${levelData.level + 1}`,
+  }).catch((error) => { logger.debug(`Level card failed: ${error.message}`); return null; });
+  return buffer ? [{ attachment: buffer, name: 'poziom.png' }] : [];
+}
+
 async function sendLevelUpAnnouncement(guild, member, levelData, config, { channel = null, moneyReward = 0, rewardRole = null } = {}) {
   try {
     // A chosen channel, otherwise the channel where the member wrote. Never the server's system
@@ -191,7 +207,8 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, { chann
       .replace(/ {2,}/g, ' ')
       .trim();
 
-    await levelUpChannel.send({ content: message, allowedMentions: { users: [member.user.id] } }).catch(error => {
+    const files = chosen && permissions.has('AttachFiles') ? await levelCardOf(guild, member, levelData, config) : [];
+    await levelUpChannel.send({ content: message, files, allowedMentions: { users: [member.user.id] } }).catch(error => {
       logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
     });
   } catch (error) {

@@ -62,7 +62,13 @@ export const ECONOMY_DEFAULTS = Object.freeze({
     property: { incomePercent: 100, maxHours: 48, sellPercent: 60 },
     // /boosty (services/boosts.js): price of one hour of x2 money / x2 XP.
     boosts: { moneyHourPrice: 10_000, xpHourPrice: 5_000 },
+    // /zbierz (services/roleIncome.js): break between two collections.
+    collect: { cooldownMinutes: 360 },
+    // /wyzwanie (services/challenge.js): break after a challenge ends; rewardPercent scales its prizes.
+    challenge: { cooldownMinutes: 240, rewardPercent: 100 },
   },
+  // What a role adds to every /zbierz: [{ roleId, amount }]. Filled by /bot przebuduj.
+  income: { roles: [] },
   // Missions (services/progress.js): off = no daily/weekly missions; rewardPercent scales their rewards.
   missions: { enabled: true, rewardPercent: 100 },
   // /przypomnienia (services/reminders.js): off = no reminder DMs on this server.
@@ -106,6 +112,8 @@ export const COMMAND_LIMITS = Object.freeze({
   clubs: { foundPrice: [0, MAX_MONEY] },
   property: { incomePercent: [0, 1000], maxHours: [1, 168], sellPercent: [0, 100] },
   boosts: { moneyHourPrice: [0, MAX_MONEY], xpHourPrice: [0, MAX_MONEY] },
+  collect: { cooldownMinutes: [0, MAX_COOLDOWN] },
+  challenge: { cooldownMinutes: [0, MAX_COOLDOWN], rewardPercent: [0, 1000] },
 });
 
 export const CURRENCY_POSITIONS = ['left', 'right'];
@@ -142,6 +150,7 @@ function normalize(stored) {
       roles: Array.isArray(stored.shop.roles) ? stored.shop.roles : [],
     };
   }
+  if (Array.isArray(stored.income?.roles)) settings.income = { roles: stored.income.roles };
   if ((Number(stored.balanceVersion) || 1) < 2) {
     settings.shop.items = Object.fromEntries(Object.entries(settings.shop.items)
       .map(([id, { price, ...rest }]) => [id, rest])

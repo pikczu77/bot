@@ -44,7 +44,7 @@ import { MERGE_COUNT } from '../../../services/cardMerge.js';
 const store = guildStore('economy-guide', { channelId: null, messageIds: [], version: 1 });
 
 // Bump when the channel message changes (text or menu topics): the bot then edits the posted guides at startup.
-export const GUIDE_VERSION = 10;
+export const GUIDE_VERSION = 11;
 
 export const GUIDE_MENU_ID = 'poradnik';
 const GUIDE_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -86,7 +86,7 @@ function start({ guildId, settings }) {
 }
 
 function earn({ guildId, settings, leveling }) {
-  const { work, daily, mine, fish, beg, crime, slut, sue } = settings.commands;
+  const { work, daily, mine, fish, beg, crime, slut, sue, collect, challenge } = settings.commands;
   const range = ({ min, max }) => `**${money(guildId, min)} - ${money(guildId, max)}**`;
   const lowest = Math.min(...JOBS.map((job) => job.min));
   const best = JOBS[JOBS.length - 1];
@@ -96,6 +96,10 @@ function earn({ guildId, settings, leveling }) {
     fields: [
       field(t('💼 /work'), t`**${money(guildId, lowest)} - ${money(guildId, best.max)}** a shift\njobs for your server level\n${JOB_SHIFTS} shifts per contract\nbreak **${waitMinutes(work.cooldownMinutes)}**`),
       field(t('📅 /daily'), t`**${money(guildId, daily.amount)}**\nonce every **${waitMinutes(daily.cooldownMinutes)}**\n🔥 every **${CHEST_EVERY}th** day in a row: a chest`),
+      settings.income?.roles?.length
+        ? field(t('💰 /zbierz'), t`money for your ranks\nonce every **${waitMinutes(collect.cooldownMinutes)}**\nhigher level = more`)
+        : null,
+      field(t('🎯 /wyzwanie'), t`a task for an hour\nabout **${money(guildId, Math.round(3000 * challenge.rewardPercent / 100))}**\nbreak **${waitMinutes(challenge.cooldownMinutes)}**`),
       field(t('🎬 /nagraj'), t`YouTube: views decide the pay\ncommon **x${VIDEO_RARITIES[0].multiplier}** · legendary **x${VIDEO_RARITIES.at(-1).multiplier}** of ${range(mine)}\nbreak **${waitMinutes(mine.cooldownMinutes)}**\nneeds a computer`),
       field(t('🎣 /fish'), t`${range(fish)}\nbreak **${waitMinutes(fish.cooldownMinutes)}**\nneeds a fishing rod`),
       field(t('🙏 /beg'), t`${range(beg)}\n**${beg.successPercent}%** chance\nbreak **${waitMinutes(beg.cooldownMinutes)}**`),

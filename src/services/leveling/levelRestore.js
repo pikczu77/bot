@@ -6,7 +6,7 @@
 // level). A level is never lowered, so XP earned since the new start stays.
 //
 // A level role is a reward role from the leveling settings, or a role whose whole name is
-// "LVL 10" / "Level 10" / "Poziom 10". When the leveling settings have no reward roles (they were lost
+// "LVL 10" / "Level 10" / "Poziom 10", with or without a title behind it ("LVL 10 · Stały Bywalec"). When the leveling settings have no reward roles (they were lost
 // too), the roles found by name become the rewards again, so new level-ups give them as before. If most
 // members above the lowest level role hold a single level role, "keep only the highest role" is turned on.
 //
@@ -16,7 +16,7 @@ import { logger } from '../../utils/logger.js';
 import { calculateTotalXp, getLevelingConfig, getUserLevelData, saveLevelingConfig, saveUserLevelData, MAX_LEVEL } from './leveling.js';
 
 export const RESTORE_MARKER = 'bot:levels-from-roles';
-const LEVEL_ROLE_NAME = /^\s*(?:lvl|level|poziom)\s*\.?\s*(\d{1,4})\s*$/i;
+const LEVEL_ROLE_NAME = /^\s*(?:lvl|level|poziom)\s*\.?\s*(\d{1,4})\s*(?:[·|│•-].*)?$/i;
 
 /** Level written in a role name ("LVL 10" = 10), or null. */
 export function levelFromRoleName(name) {

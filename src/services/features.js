@@ -25,6 +25,8 @@ import { runDataBackups } from './dataBackup.js';
 import { runReminders } from './reminders.js';
 import { runEconomyStats } from './economyStats.js';
 import { runServerBoost } from './serverBoost.js';
+import { runActivity } from './activity.js';
+import { resumeRebuild } from './serverRebuild.js';
 
 const JOBS = [
   { name: 'night_channel', schedule: '* * * * *', run: applyNightChannels },
@@ -44,6 +46,7 @@ const JOBS = [
   { name: 'reminders', schedule: '* * * * *', run: runReminders },
   { name: 'economy_stats', schedule: '* * * * *', run: runEconomyStats },
   { name: 'server_boost', schedule: '*/10 * * * *', run: runServerBoost },
+  { name: 'activity', schedule: '* * * * *', run: runActivity },
 ];
 
 /** Register an extra scheduled job (used by feature modules that load later). */
@@ -72,4 +75,6 @@ export async function initFeatures(client) {
   await refundLotteryOnce(client).catch((error) => logger.warn(`Lottery refund failed: ${error.message}`));
   // Owner's one-time gifts (2026-11-10: 300k for everyone after the data loss), each paid once.
   await payGiftsOnce(client).catch((error) => logger.warn(`Gifts failed: ${error.message}`));
+  // OG roles of /bot przebuduj go on where a restart cut them.
+  await resumeRebuild(client).catch((error) => logger.warn(`Rebuild not resumed: ${error.message}`));
 }
