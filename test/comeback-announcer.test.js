@@ -1,0 +1,152 @@
+// 2026-12-29: who comes back finds their roles (services/memberMemory.js), announcements by the bot (services/announcer.js),
+// the booster perks, the coin, films with @everyone and the commands that are gone.
+import './helpers/env.js';
+import test, { before } from 'node:test';
+import assert from 'node:assert/strict';
+import { Collection, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { mockChannel, mockGuild, mockMember, mockRole, mockUser } from './helpers/mock.js';
+import { initializeDatabase } from '../src/utils/database.js';
+import { getEconomyData } from '../src/utils/economy.js';
+import { runWithLocale } from '../src/i18n/index.js';
+import { RETIRED_COMMANDS, isRetired, mentionsRetired } from '../src/config/commands/clubEconomy.js';
+import { loadCommands } from '../src/handlers/loaders/commandLoader.js';
+import { getEconomySettings, money, moneyPlain, updateEconomySettings } from '../src/services/economySettings.js';
+import { getMemory, rememberMember, restoreMember, updateMemory } from '../src/services/memberMemory.js';
+import { getAnnouncer, nextTime, runAnnouncer, saveAnnouncer } from '../src/services/announcer.js';
+import { buildNotification } from '../src/services/notifications/youtube.js';
+import { progressOptions, recordProgress } from '../src/services/progress.js';
+import { boostInfoMessage } from '../src/services/serverBoost.js';
+import { setNickColor, runClubShop } from '../src/services/club/clubShop.js';
+import { askForCode, codeOf, finishWork } from '../src/services/club/workCode.js';
+import { evenMoney } from '../src/services/casino.js';
+
+const client = { guilds: { cache: new Collection() }, users: { fetch: async () => null, cache: new Collection() }, commands: new Collection() };
+before(async () => { client.db = (await initializeDatabase()).db; });
+const pl = (fn) => runWithLocale('pl', fn);
+const NOON = Date.UTC(2026, 11, 30, 11, 0, 0); // 12:00 in Warsaw
+const HOUR = 3_600_000;
+const role = (guild, name, permissions = [], extra = {}) => mockRole(guild, name, { permissions: new PermissionsBitField(permissions), ...extra });
+const holds = (member) => { member.roles.add = async (ids) => { for (const id of [].concat(ids)) member.roles.cache.set(id, member.guild.roles.cache.get(id)); }; return member; };
+
+test('who leaves or is banned gets roles and nick back; staff rights and ranks with a time do not come back', async () => {
+  const guild = mockGuild(client, 'Powroty');
+  const staff = mockChannel(guild, 'ekipa');
+  const level = role(guild, 'LVL 10');
+  const mod = role(guild, 'Moderator', [PermissionFlagsBits.BanMembers]);
+  const rich = role(guild, 'Bogacz');
+  const booster = role(guild, 'Booster', [], { managed: true });
+  const gone = role(guild, 'Usunięta');
+  await updateEconomySettings(guild.id, (data) => { data.clubShop.roles = { rich: rich.id }; });
+  await updateMemory(guild.id, (data) => { data.staffChannelId = staff.id; });
+  const ola = mockMember(guild, mockUser('ola'), { roles: [level, mod, rich, booster, gone] });
+  ola.nickname = 'Olka';
+  assert.equal(await rememberMember(ola), true);
+  assert.deepEqual((await getMemory(guild.id)).members[ola.id].roles.sort(), [level.id, mod.id, rich.id, gone.id].sort());
+  guild.roles.cache.delete(gone.id);
+
+  const back = holds(mockMember(guild, ola.user));
+  let nick = null;
+  back.setNickname = async (name) => { nick = name; };
+  const result = await restoreMember(back);
+  assert.deepEqual([result.roles, result.staff, nick], [[level.id], [mod.id], 'Olka']);
+  assert.ok(!back.roles.cache.has(mod.id));
+  assert.match(staff.sent[0].content, /Moderator/);
+  assert.equal(await restoreMember(back), null, 'once');
+  assert.equal(await restoreMember(mockMember(guild, mockUser('nowy'))), null);
+});
+
+test('announcements: the time, the next text, pings only from the setting, once and never twice', async () => {
+  const guild = mockGuild(client, 'Ogłoszenia');
+  const news = mockChannel(guild, 'ogłoszenia');
+  const only = { guilds: { cache: new Collection([[guild.id, guild]]) } };
+  const base = { name: 'Klubiś', enabled: true, channelId: news.id, ping: 'none', everyDays: 2, day: null, hour: 17, color: '#2ecc71', deleteOld: false, texts: [{ title: 'A', text: 'pierwszy @everyone' }, { title: 'B', text: 'drugi' }] };
+  assert.equal(nextTime(base, NOON), Date.UTC(2026, 11, 30, 16));
+  assert.equal(nextTime(base, NOON + 6 * HOUR), Date.UTC(2027, 0, 1, 16));
+  assert.equal(nextTime({ everyDays: 0, day: '2027-01-02', hour: 9 }, NOON), Date.UTC(2027, 0, 2, 8));
+  assert.equal(nextTime({ everyDays: 0, day: '2026-12-01', hour: 9 }, NOON), null, 'a day that is over never fires');
+
+  await saveAnnouncer(guild.id, [{ id: 'a', ...base }, { id: 'b', ...base, everyDays: 0, day: '2026-12-30', hour: 13, ping: 'everyone', texts: [{ title: '', text: 'raz' }] }], NOON);
+  await runAnnouncer(only, NOON);
+  assert.equal(news.sent.length, 0);
+  await runAnnouncer(only, NOON + HOUR);
+  await runAnnouncer(only, NOON + HOUR + 60_000);
+  assert.deepEqual(news.sent.map((message) => [message.content, message.allowedMentions.parse]), [['@everyone', ['everyone']]]);
+  await runAnnouncer(only, NOON + 5 * HOUR);
+  await runAnnouncer(only, NOON + 6 * HOUR);
+  assert.deepEqual(news.sent.slice(1).map((message) => [message.embeds[0].data.title, message.content, message.allowedMentions.parse]), [['A', undefined, []]]);
+  await runAnnouncer(only, NOON + 53 * HOUR);
+  assert.equal(news.sent.at(-1).embeds[0].data.title, 'B');
+  const [first, once] = await getAnnouncer(guild.id);
+  assert.deepEqual([first.next, once.enabled], [0, false]);
+  // Saving other words in the panel does not move the clock.
+  const saved = await saveAnnouncer(guild.id, [{ ...first, texts: [{ title: 'C', text: 'c' }] }], NOON + 54 * HOUR);
+  assert.equal(saved[0].nextAt, first.nextAt);
+});
+
+test('boosters: 1.3x pay, the own colour while they boost, the message in the words of the film', async () => {
+  const guild = mockGuild(client, 'Boosty');
+  const booster = role(guild, 'Booster');
+  await updateEconomySettings(guild.id, (data) => {
+    data.workCode = true;
+    data.currency = { symbol: 'klub coinsów <:klubcoin:123456789012345678>', forms: ['klub coins', 'klub coinsy', 'klub coinsów'], position: 'right', separator: ' ' };
+    data.commands.work = { min: 200, max: 200, cooldownMinutes: 60 };
+    data.income.earnings = [{ roleId: booster.id, percent: 130 }];
+    data.clubShop.colorRoles = [booster.id];
+  });
+  const skurcz = holds(mockMember(guild, mockUser('skurcz'), { roles: [booster] }));
+  await pl(() => askForCode({ client, guildId: guild.id, user: skurcz.user }));
+  const { code } = codeOf(guild.id, skurcz.id);
+  const done = await pl(() => finishWork({ client, guildId: guild.id, user: skurcz.user, member: skurcz, typed: code }));
+  assert.equal(done.earned, 260);
+  assert.equal((await getEconomyData(client, guild.id, skurcz.id)).wallet, 260 - done.tax);
+
+  const own = { id: '900000000000000001', editable: true, delete: async () => { guild.roles.cache.delete(own.id); } };
+  guild.roles.create = async (look) => { Object.assign(own, look); guild.roles.cache.set(own.id, own); return own; };
+  assert.equal((await setNickColor({ guild, member: skurcz, hex: '#ff00ff' })).until, null);
+  const only = { guilds: { cache: new Collection([[guild.id, guild]]) } };
+  await runClubShop(only);
+  assert.ok(guild.roles.cache.has(own.id));
+  skurcz.roles.cache.delete(booster.id);
+  await runClubShop(only);
+  assert.ok(!guild.roles.cache.has(own.id), 'the boost ended');
+
+  const settings = await getEconomySettings(guild.id);
+  const text = pl(() => boostInfoMessage(guild, settings)).embeds[0].data;
+  assert.equal(text.title, '🔮 Bonusy za bycie Boosterem');
+  for (const part of ['Priorytetowa kolejka', 'Możliwość zmiany nicku', '(1.3x)', '400 klub coinsów']) assert.ok(text.description.includes(part), part);
+  assert.equal(evenMoney(settings), 2);
+
+  assert.deepEqual([1, 2, 5, 12, 22, 25].map((count) => moneyPlain(guild.id, count)), ['1 klub coins', '2 klub coinsy', '5 klub coinsów', '12 klub coinsów', '22 klub coinsy', '25 klub coinsów']);
+  assert.match(money(guild.id, 34_064), /^34 064 klub coinsy <:klubcoin:\d+>$/);
+});
+
+test('the economy from the film: no missions, badges or packs; the old commands are not on Discord', async () => {
+  progressOptions.enabled = true;
+  const userData = { wallet: 0 };
+  const result = recordProgress(userData, { work: 1000 }, { settings: { workCode: true } });
+  progressOptions.enabled = false;
+  assert.deepEqual([result, userData.wallet, userData.missions, userData.stats.work], [{ missions: [], bonuses: [], achievements: [] }, 0, undefined, 1000]);
+
+  const loaded = { commands: new Collection(), guilds: { cache: new Collection() } };
+  await loadCommands(loaded);
+  assert.deepEqual([...RETIRED_COMMANDS].filter((name) => !loaded.commands.has(name)), [], 'every name on the list is a real command');
+  for (const name of ['work', 'collect', 'autocollect', 'saldo', 'topka', 'shop', 'lotto', 'crypto', 'roulette', 'blackjack', 'coinflip', 'pay', 'wyzwanie', 'gielda', 'kolor']) assert.ok(loaded.commands.has(name) && !isRetired(name), name);
+  assert.ok(mentionsRetired('Idź do `/paczka` po karty') && !mentionsRetired('Idź do `/work`') && !mentionsRetired('https://pikczu.pl/bank'));
+});
+
+test('a film pings everyone when the setting says so, and only then', async () => {
+  const feed = { id: 'UCx', name: 'Pikczu', roleId: '55', message: '{role} {title} {url}' };
+  const video = { id: 'abc', title: 'Film @everyone', url: 'https://youtu.be/abc' };
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 404 });
+  try {
+    const all = await buildNotification(feed, video, {}, '55');
+    assert.ok(all.content.startsWith('@everyone'));
+    assert.deepEqual(all.allowedMentions, { parse: ['everyone'] });
+    const one = await buildNotification(feed, video, {}, '99');
+    assert.ok(one.content.startsWith('<@&55>'));
+    assert.deepEqual(one.allowedMentions, { roles: ['55'], parse: [] });
+  } finally {
+    globalThis.fetch = real;
+  }
+});

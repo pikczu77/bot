@@ -12,6 +12,7 @@
 // EVEN_MONEY_PAYOUT times the stake: x1.7 since 2026-10-26 (owner), so luck alone is
 // not a sure profit. /gamble takes its payout from the server settings (default x1.7).
 
+import { isClubEconomy } from '../config/commands/clubEconomy.js';
 import { getEconomyData, setEconomyData } from '../utils/economy.js';
 import { createError, ErrorTypes } from '../utils/errorHandler.js';
 import { cooldownMs, getEconomySettings, money } from './economySettings.js';
@@ -25,6 +26,8 @@ import { eventLuck } from './economyEvents.js';
 export const MAX_WIN_CHANCE = 0.95;
 export const MAX_LUCK = 20;
 export const EVEN_MONEY_PAYOUT = 1.7;
+/** The economy from the film doubles the stake ("Kolory płacą 2x"); it has no luck upgrades that x1.7 was meant to hold back. */
+export const evenMoney = (settings) => (isClubEconomy(settings) ? 2 : EVEN_MONEY_PAYOUT);
 
 const LUCK_ITEMS = ['lucky_clover', 'lucky_charm'];
 

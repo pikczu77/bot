@@ -12,6 +12,7 @@ import { withEconomyLock, staminaCooldown, workShiftsInARow } from '../economyUp
 import { cooldownMs } from '../economySettings.js';
 import { assertNotJailed } from '../economyJail.js';
 import { progressEmbeds } from '../progress.js';
+import { earningsPercent } from '../roleIncome.js';
 import { addSeasonReward, noteSeasonGifts, seasonGiftText } from '../seasonalEvents.js';
 import { formatDuration } from '../../utils/embeds.js';
 import { GREEN, clubEmbed } from './look.js';
@@ -56,7 +57,7 @@ export const codeForm = (userId) => new ModalBuilder().setCustomId(`kod:${userId
 ));
 
 /** The typed code: the shift, the tax and the message from the film. A wrong code can be typed again. */
-export async function finishWork({ client, guildId, user, typed, now = Date.now(), random = Math.random }) {
+export async function finishWork({ client, guildId, user, member = null, typed, now = Date.now(), random = Math.random }) {
   const key = keyOf(guildId, user.id);
   const entry = codes.get(key);
   if (!entry || now > entry.until) { codes.delete(key); throw userError('Ten kod już wygasł. Użyj `/work` jeszcze raz.'); }
@@ -66,12 +67,16 @@ export async function finishWork({ client, guildId, user, typed, now = Date.now(
     const settings = await getEconomySettings(guildId);
     const userData = await getEconomyData(client, guildId, user.id);
     const result = workShift({ settings, userData, job: { id: 'kod', ...settings.commands.work }, guildId, now, random });
+    const percent = earningsPercent(settings, member);
+    const more = Math.floor(result.earned * (percent - 100) / 100);
+    result.earned += more;
+    userData.wallet += more;
     const tax = Math.floor(result.earned * WORK_TAX_PERCENT / 100);
     userData.wallet -= tax;
     const gifts = await addSeasonReward(guildId, userData, 'job');
     await setEconomyData(client, guildId, user.id, userData);
     await noteSeasonGifts(guildId, user.id, gifts);
-    const bonus = [result.extras.trim(), gifts.length ? seasonGiftText(gifts) : ''].filter(Boolean).join('\n');
+    const bonus = [percent > 100 ? `Bonus rangi: **${percent / 100}x**` : '', result.extras.trim(), gifts.length ? seasonGiftText(gifts) : ''].filter(Boolean).join('\n');
     return {
       embeds: [clubEmbed({
         title: '✅ Praca ukończona!',

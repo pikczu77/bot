@@ -9,6 +9,7 @@ import { getEconomySettings } from '../services/economySettings.js';
 import { getEconomyKey } from '../utils/database.js';
 import { endMarriageOnLeave } from '../services/marriageService.js';
 import { releaseMemberOnLeave } from '../services/minecraftWhitelist.js';
+import { rememberMember } from '../services/memberMemory.js';
 import { logger } from '../utils/logger.js';
 import { t } from '../i18n/index.js';
 
@@ -22,6 +23,7 @@ export default {
         // Not awaited: it talks to the Minecraft panel and must not wait behind (or be
         // skipped by) the goodbye message below. It logs its own failures.
         releaseMemberOnLeave(guild, user.id);
+        await rememberMember(member).catch((error) => logger.warn(`Roles of ${user.id} not kept: ${error.message}`));
 
         const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
         

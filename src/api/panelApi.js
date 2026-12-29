@@ -125,6 +125,7 @@ import {
   EVENT_TYPES as ECONOMY_EVENT_TYPES, MAX_EVENT_MINUTES, MIN_EVENT_MINUTES, endEvent, nextAutoTime, startEvent,
 } from '../services/economyEvents.js';
 import { MAX_CHANNELS as KLUBIS_MAX_CHANNELS, MAX_TALK_CHANNELS, getKlubisSettings, klubisSkills, saveKlubisSettings } from '../services/klubis.js';
+import { MAX_ENTRIES, MAX_TEXTS, TEXT_MAX, TITLE_MAX, getAnnouncer, newEntryId, saveAnnouncer, sendEntry } from '../services/announcer.js';
 import { MAX_RESPONDERS, getTagData, responderAnswers, setResponders } from '../services/tagService.js';
 
 const MIN_KEY_LENGTH = 24;
@@ -1941,6 +1942,51 @@ async function adoptCounter(client, guild, channelId, name) {
   return serverStatsView(client, guild);
 }
 
+const announcerView = async (guild) => ({
+  list: (await getAnnouncer(guild.id)).map(({ id, name, enabled, channelId, ping, everyDays, day, hour, texts, color, deleteOld, next, nextAt, lastAt }) => ({
+    id, name, enabled, channelId: guild.channels.cache.has(channelId) ? channelId : null, ping: ping ?? 'none', everyDays, day: day ?? null, hour, texts, color, deleteOld: Boolean(deleteOld), next: next ?? 0, nextAt: nextAt ?? null, lastAt: lastAt || null,
+  })),
+  limits: { entries: MAX_ENTRIES, texts: MAX_TEXTS, title: TITLE_MAX, text: TEXT_MAX },
+});
+
+/** PATCH announcements: the whole list, and `sendNow: id` to send one right away. */
+async function applyAnnouncer(guild, body) {
+  if ('list' in body) {
+    if (!Array.isArray(body.list) || body.list.length > MAX_ENTRIES) throw new ApiError(400, `list: up to ${MAX_ENTRIES} announcements expected`);
+    const known = await getAnnouncer(guild.id);
+    const list = body.list.map((value, index) => {
+      const field = `list.${index}`;
+      const entry = plainObject(value, field);
+      const channelId = requireTextChannel(guild, entry.channelId ?? null, `${field}.channelId`);
+      if (!channelId) throw new ApiError(400, `${field}.channelId: pick a channel`);
+      requireEmbedAccess(guild, guild.channels.cache.get(channelId), `${field}.channelId`);
+      const ping = ['none', 'everyone'].includes(entry.ping ?? 'none') ? entry.ping ?? 'none' : requireRole(guild, entry.ping, `${field}.ping`);
+      const everyDays = integer(entry.everyDays, `${field}.everyDays`, 0, 60);
+      const day = everyDays === 0 ? String(entry.day ?? '') : null;
+      if (everyDays === 0 && !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new ApiError(400, `${field}.day: a day like 2027-01-31 expected`);
+      if (!Array.isArray(entry.texts) || !entry.texts.length || entry.texts.length > MAX_TEXTS) throw new ApiError(400, `${field}.texts: 1-${MAX_TEXTS} texts expected`);
+      const texts = entry.texts.map((one, place) => {
+        const text = (optionalString(plainObject(one, `${field}.texts.${place}`).text ?? null, `${field}.texts.${place}.text`, TEXT_MAX) ?? '').trim();
+        if (!text) throw new ApiError(400, `${field}.texts.${place}.text: write something`);
+        return { title: (optionalString(one.title ?? null, `${field}.texts.${place}.title`, TITLE_MAX) ?? '').trim(), text };
+      });
+      return {
+        id: known.some((old) => old.id === entry.id) ? entry.id : newEntryId(), name: (optionalString(entry.name ?? null, `${field}.name`, 60) ?? '').trim() || 'Ogłoszenie',
+        enabled: boolean(entry.enabled, `${field}.enabled`), channelId, ping, everyDays, day, hour: integer(entry.hour, `${field}.hour`, 0, 23), texts,
+        color: entry.color === undefined || entry.color === null ? '#2ecc71' : hexColorString(entry.color, `${field}.color`), deleteOld: entry.deleteOld === undefined ? false : boolean(entry.deleteOld, `${field}.deleteOld`),
+      };
+    });
+    if (new Set(list.map((entry) => entry.id)).size !== list.length) throw new ApiError(400, 'list: the same announcement twice');
+    await saveAnnouncer(guild.id, list);
+  }
+  if ('sendNow' in body) {
+    const entry = (await getAnnouncer(guild.id)).find((one) => one.id === String(body.sendNow));
+    if (!entry) throw new ApiError(404, 'sendNow: no such announcement');
+    if (!await sendEntry(guild, entry)) throw new ApiError(400, 'sendNow: the bot could not write on that channel');
+  }
+  return announcerView(guild);
+}
+
 /** The modules by name, for the server rebuild (services/serverRebuild.js): the same checks as a save in the panel. */
 export const PANEL_MODULES = Object.freeze({
   welcome: applyWelcome,
@@ -2048,6 +2094,7 @@ export function createPanelRouter(client) {
       prefix: prefixView(await getGuildConfig(client, guild.id)),
       serverboost: await serverBoostView(guild),
       klubis: await klubisView(guild),
+      announcements: await announcerView(guild),
     },
   })));
 
@@ -2062,6 +2109,26 @@ export function createPanelRouter(client) {
   router.patch('/guilds/:guildId/backup', route(({ guild, body }) => applyBackup(client, guild, body)));
   router.patch('/guilds/:guildId/prefix', route(({ guild, body }) => applyPrefix(client, guild, body)));
   router.patch('/guilds/:guildId/serverboost', route(({ guild, body }) => applyServerBoost(guild, body)));
+  router.patch('/guilds/:guildId/announcements', route(({ guild, body }) => applyAnnouncer(guild, body)));
+
+  // The server plan (services/serverUpdate.js). Loaded here, because that module uses this file. The website has no way to these two.
+  router.get('/guilds/:guildId/rebuild', route(async ({ guild }) => {
+    const { listLeftovers } = await import('../services/serverUpdate.js');
+    const { getRebuildState } = await import('../services/serverRebuild.js');
+    const { status, startedAt, updatedAt, warnings, og, channels, roles } = await getRebuildState(guild.id);
+    return { status, startedAt, updatedAt, warnings, og: og ? { status: og.status, given: og.given, failed: og.failed } : null, channels, roles, leftovers: await listLeftovers(client, guild), roleOrder: [...guild.roles.cache.values()].sort((a, b) => b.position - a.position).map((role) => ({ id: role.id, name: role.name, position: role.position, raw: role.rawPosition ?? null, bot: role.id === guild.members.me?.roles?.highest?.id, managed: role.managed, members: role.members?.size ?? null })) };
+  }));
+  router.post('/guilds/:guildId/rebuild', route(async ({ guild, body }) => {
+    if (body.confirm !== guild.id) throw new ApiError(400, 'confirm: the server ID is required');
+    const { cleanUp, runUpdate } = await import('../services/serverUpdate.js');
+    if (body.action === 'update') return runUpdate(client, guild);
+    if (body.action === 'cleanup') {
+      const ids = (field) => stringList(body[field] ?? [], field, { max: 200, itemMax: 20, pattern: SNOWFLAKE_RE });
+      return cleanUp(client, guild, { channels: ids('channels'), categories: ids('categories'), roles: ids('roles') });
+    }
+    throw new ApiError(400, 'action: update or cleanup expected');
+  }));
+
   router.patch('/guilds/:guildId/klubis', route(({ guild, body }) => applyKlubis(guild, body)));
   // Every warning on the server back to zero (the panel asks twice before it calls this).
   router.post('/guilds/:guildId/warnings/reset', route(async ({ guild }) => {

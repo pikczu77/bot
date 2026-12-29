@@ -65,7 +65,7 @@ test('commands removed on 2026-10-11 stay removed; /poziom shows the level', asy
 
   const text = replyText(await run('poziom', { member: regular }));
   assert.match(text, /Zwykly/);
-  assert.match(text, /0\/50/);
+  assert.equal((await run('poziom', { member: regular })).replies.at(-1).files[0].name, 'poziom.png');
 });
 
 test('/ship is stable for a pair and refuses self-ships', async () => {

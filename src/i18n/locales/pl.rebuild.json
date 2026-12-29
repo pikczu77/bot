@@ -71,5 +71,6 @@
   "Your own nick colour (access from /shop)": "Własny kolor nicku (dostęp z /shop)",
   "Colour, for example #2ecc71": "Kolor, na przykład #2ecc71",
   "Heads or tails for your cash": "Orzeł czy reszka za Twoje monety",
-  "Heads or tails": "Orzeł albo reszka"
+  "Heads or tails": "Orzeł albo reszka",
+  "Delete old channels and roles that are not in the plan (server owner)": "Usuń stare kanały i role spoza planu (właściciel serwera)"
 }

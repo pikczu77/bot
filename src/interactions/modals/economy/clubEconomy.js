@@ -28,7 +28,7 @@ const form = (name, { economy = true, run }) => ({
 export default [
   form('kod', {
     run: async (interaction, client) => {
-      const { embeds, components } = await finishWork({ client, guildId: interaction.guildId, user: interaction.user, typed: field(interaction, 'kod') });
+      const { embeds, components } = await finishWork({ client, guildId: interaction.guildId, user: interaction.user, member: interaction.member, typed: field(interaction, 'kod') });
       return interaction.update({ embeds, components });
     },
   }),

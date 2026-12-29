@@ -1,7 +1,7 @@
 // account.js — /saldo (also /balans and /hajs) and /topka (also /topkasa) in the look from the owner's film (2026-12-29).
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { getEconomyData, getMaxBankCapacity } from '../../utils/economy.js';
+import { getEconomyData } from '../../utils/economy.js';
 import { getEconomyPrefix } from '../../utils/database.js';
 import { userError } from '../../utils/featureKit.js';
 import { getEconomySettings, money } from '../economySettings.js';
@@ -31,12 +31,12 @@ export async function accountView({ client, guildId, viewer, target }) {
   const net = wallet + bank;
   const embed = clubEmbed({
     author: authorOf(target, `${target.username} | Konto bankowe`),
-    title: '🏦 PIĘKNE KONTO BANKOWE',
-    description: `${own ? 'Twoje aktualne saldo' : 'Aktualne saldo'} i majątek w jednym miejscu.${userData._joint ? `\nWspólny bank z <@${userData._joint.partnerId}>` : ''}`,
+    title: 'PIĘKNE KONTO BANKOWE',
+    description: `${own ? 'Twoje aktualne saldo' : 'Aktualne saldo'} i majątek w jednym miejscu.`,
     color: DARK_GREEN,
     thumbnail: target.displayAvatarURL?.({ size: 128 }) ?? null,
     fields: [
-      ['Portfel', money(guildId, wallet)], ['Bank', `${money(guildId, bank)} / ${money(guildId, getMaxBankCapacity(userData))}`], ['Majątek netto', money(guildId, net)],
+      ['Portfel', money(guildId, wallet)], ['Wartość aktywów', money(guildId, (coinValue ?? 0) + shares.value)], ['Majątek netto', money(guildId, net)],
       ['Portfel CRYPTO', coins.length ? coins.join('\n') : 'Brak krypto. Kup przez `/crypto`.', false],
       ['Wartość CRYPTO', coinValue === null ? 'Nie udało się pobrać kursów (spróbuj ponownie za chwilę).' : money(guildId, coinValue), false],
       ['Portfel STOCK', shares.lines.length ? shares.lines.join('\n') : 'Brak akcji. Kup przez `/gielda`.', false],

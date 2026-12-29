@@ -4,7 +4,7 @@
 // and off; the state travels in the custom ids, so a restart does not matter. "Start" opens a form where the owner types RESET.
 
 import {
-  ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, SlashCommandBuilder, TextInputBuilder, TextInputStyle,
+  ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { isBotOwner } from '../../../config/bot.js';
 import { createEmbed } from '../../../utils/embeds.js';
@@ -15,6 +15,7 @@ import { logger } from '../../../utils/logger.js';
 import {
   ALL_FLAGS, DEFAULT_FLAGS, buildPlan, cleanFlags, getRebuildState, inviteLink, isRebuilding, planText, runRebuild, undoRebuild,
 } from '../../../services/serverRebuild.js';
+import { cleanUp, listLeftovers } from '../../../services/serverUpdate.js';
 import { t } from '../../../i18n/index.js';
 
 export const REBUILD_ID = 'przebudowa';
@@ -78,6 +79,7 @@ const confirmForm = (id, title, word) => new ModalBuilder().setCustomId(id).setT
 /** Buttons `przebudowa:*`. */
 export async function handleRebuildButton(interaction, client, [action, value = '-', flag = '-'] = []) {
   const guild = requireOwner(interaction);
+  if (action === 'usun') return interaction.showModal(confirmForm(`${REBUILD_ID}:usun`, 'Usuń stare kanały i role', DELETE_WORD));
   if (action === 'cofnij') return interaction.showModal(confirmForm(`${REBUILD_ID}:cofnij`, t('Undo the rebuild'), UNDO_WORD));
   const flags = cleanFlags(value);
   if (action === 'start') return interaction.showModal(confirmForm(`${REBUILD_ID}:start:${flags || '-'}`, t('Server rebuild'), CONFIRM_WORD));
@@ -95,6 +97,10 @@ const warningLines = (warnings) => (warnings.length
 export async function handleRebuildModal(interaction, client, [action, value = '-'] = []) {
   const guild = requireOwner(interaction);
   const word = interaction.fields.getTextInputValue('slowo').trim().toUpperCase();
+  if (action === 'usun') {
+    if (word !== DELETE_WORD) throw userError(t('The word does not match, so nothing was changed.'));
+    return deletePicked(interaction, client, guild);
+  }
   const undo = action === 'cofnij';
   if (word !== (undo ? UNDO_WORD : CONFIRM_WORD)) throw userError(t('The word does not match, so nothing was changed.'));
   if (isRebuilding(guild.id)) throw userError(t('The rebuild is already running.'));
@@ -119,6 +125,74 @@ export async function handleRebuildModal(interaction, client, [action, value = '
     return show(t`⛔ The rebuild stopped: ${error.message}`, 'error');
   }
 }
+
+// ---------- /bot sprzataj: old channels and roles, picked from two menus ----------
+
+const picked = new Map(); // `${guildId}:${userId}` -> { channels: [], roles: [] }
+const pickOf = (interaction) => {
+  const key = `${interaction.guildId}:${interaction.user.id}`;
+  if (!picked.has(key)) picked.set(key, { channels: [], roles: [] });
+  return picked.get(key);
+};
+export const DELETE_WORD = 'USUŃ';
+
+export async function buildCleanView(client, guild, pick) {
+  const left = await listLeftovers(client, guild);
+  // Discord shows 25 rows in a menu; the next run of the command brings the rest.
+  const channels = left.channels.filter((entry) => !entry.inUse).slice(0, 25);
+  const roles = left.roles.filter((entry) => !entry.inUse).slice(0, 25);
+  const day = (at) => (at ? new Date(at).toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' }) : 'nigdy');
+  const menu = (id, placeholder, options, chosen) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`${REBUILD_ID}:${id}`).setPlaceholder(placeholder)
+    .setMinValues(0).setMaxValues(options.length).addOptions(options.map((option) => ({ ...option, default: chosen.includes(option.value) }))));
+  const rows = [
+    channels.length ? menu('kanaly', 'Stare kanały', channels.map((entry) => ({ label: entry.name.slice(0, 100), value: entry.id, description: `${entry.category ?? 'bez kategorii'} · ${entry.voice ? 'głosowy' : `ostatnia wiadomość: ${day(entry.lastMessageAt)}`}`.slice(0, 100) })), pick.channels) : null,
+    roles.length ? menu('role', 'Stare role', roles.map((entry) => ({ label: entry.name.slice(0, 100), value: entry.id, description: `osób: ${entry.members}` })), pick.roles) : null,
+    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`${REBUILD_ID}:usun`).setLabel(`Usuń zaznaczone (${pick.channels.length + pick.roles.length})`).setStyle(ButtonStyle.Danger).setDisabled(!(pick.channels.length + pick.roles.length))),
+  ].filter(Boolean);
+  return {
+    embeds: [createEmbed({
+      title: '🧹 Sprzątanie',
+      description: channels.length + roles.length
+        ? `Tego nie ma w planie serwera: **${left.channels.length}** kanałów i **${left.roles.length}** ról. Zaznacz, co ma zniknąć.\n\nUsuniętego kanału **nie da się przywrócić**. Bot zapisze wcześniej na hostingu ostatnie 1000 wiadomości z każdego. Puste stare kategorie znikną razem z kanałami.`
+        : 'Czysto! Nie ma żadnych starych kanałów ani ról.',
+      color: 'warning', footer: false,
+    })],
+    components: channels.length + roles.length ? rows : [],
+  };
+}
+
+/** The menus of /bot sprzataj. */
+export async function handleRebuildMenu(interaction, client, [action] = []) {
+  const guild = requireOwner(interaction);
+  const pick = pickOf(interaction);
+  if (action === 'kanaly') pick.channels = interaction.values;
+  else if (action === 'role') pick.roles = interaction.values;
+  await interaction.deferUpdate();
+  return interaction.editReply(await buildCleanView(client, guild, pick));
+}
+
+async function deletePicked(interaction, client, guild) {
+  const pick = pickOf(interaction);
+  if (!(pick.channels.length + pick.roles.length)) throw userError('Nic nie jest zaznaczone. Użyj `/bot sprzataj` jeszcze raz.');
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const left = await listLeftovers(client, guild);
+  // A category goes when everything in it was picked.
+  const categories = left.categories.filter((category) => [...guild.channels.cache.values()].filter((channel) => channel.parentId === category.id).every((channel) => pick.channels.includes(channel.id))).map((category) => category.id);
+  const { deleted, warnings } = await cleanUp(client, guild, { ...pick, categories });
+  picked.delete(`${interaction.guildId}:${interaction.user.id}`);
+  return interaction.editReply({ embeds: [createEmbed({ title: '🧹 Posprzątane', description: `Usunięte kanały: **${deleted.channels.length}**, kategorie: **${deleted.categories.length}**, role: **${deleted.roles.length}**.${warningLines(warnings)}`, color: 'success', footer: false })] });
+}
+
+export const sprzataj = {
+  data: new SlashCommandBuilder().setName('sprzataj').setDescription('Delete old channels and roles that are not in the plan (server owner)'),
+  slashOnly: true,
+  execute: withErrorHandling(async (interaction, config, client) => {
+    const guild = requireOwner(interaction);
+    const deferred = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+    if (!deferred) return;
+    await InteractionHelper.safeEditReply(interaction, await buildCleanView(client, guild, pickOf(interaction)));
+  }, { command: 'sprzataj' }),
+};
 
 export const przebuduj = {
   data: new SlashCommandBuilder().setName('przebuduj').setDescription('Rebuild the channels and roles from the plan (server owner)'),

@@ -1,6 +1,6 @@
 import { createCommandGroup } from '../../utils/commandGroup.js';
 import stats from './modules/stats.js';
-import { cofnij, przebuduj } from './modules/przebuduj.js';
+import { cofnij, przebuduj, sprzataj } from './modules/przebuduj.js';
 
 export default createCommandGroup({
     name: 'bot',
@@ -9,5 +9,6 @@ export default createCommandGroup({
         stats,
         przebuduj,
         cofnij,
+        sprzataj,
     ],
 });

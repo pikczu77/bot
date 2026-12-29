@@ -8,7 +8,7 @@ import { getEconomyData, setEconomyData } from '../../../utils/economy.js';
 import { createError, ErrorTypes } from '../../../utils/errorHandler.js';
 import { getEconomySettings, money } from '../../../services/economySettings.js';
 import { withEconomyLock } from '../../../services/economyUpgrades.js';
-import { checkBet, formatChance, luckLines, takeLuck } from '../../../services/casino.js';
+import { checkBet, evenMoney, formatChance, luckLines, takeLuck } from '../../../services/casino.js';
 import { GAME_TIMEOUT_MS, bustChance, deal, dealerPlay, handValue, hit, isBlackjack, settle, standOdds } from '../../../services/blackjack.js';
 import { getItemById } from '../../../config/shop/items.js';
 import { t } from '../../../i18n/index.js';
@@ -90,7 +90,7 @@ function finish(userData, game, { stand, settings }) {
     game.stood = standOdds(game.player, game.dealer[0]);
     dealerPlay(game);
   }
-  const result = settle(game);
+  const result = settle(game, evenMoney(settings));
   userData.wallet = (userData.wallet || 0) + result.payout;
   userData.blackjack = null;
   result.progress = recordProgress(userData, {

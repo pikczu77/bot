@@ -16,11 +16,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip as gzipCallback, gunzip as gunzipCallback } from 'node:zlib';
-import { AttachmentBuilder, ChannelType, EmbedBuilder, OverwriteType, PermissionsBitField, PermissionFlagsBits } from 'discord.js';
+import { AttachmentBuilder, ChannelType, EmbedBuilder, OverwriteType, PermissionsBitField, PermissionFlagsBits, SnowflakeUtil } from 'discord.js';
 import {
-  ANNOUNCEMENT_DRAFT, ARCHIVE_CATEGORY, BOOSTER_INCOME, BY_HAND, CATEGORIES, CHANNELS, COUNTER_NAME, CREATOR_KEYS, CURRENCY, EVERYONE_PERMISSIONS, FAQ,
-  KEEP_CATEGORIES, LEVEL_ROLES, LEVEL_UP_MESSAGE, ONBOARDING, ROLES, ROLE_PANELS, RULES, STAFF_KEYS, SUPPORTER_INCOME, TICKET_CATEGORY, TICKET_PANEL,
-  WELCOME, WORK, perksEmbeds,
+  ANNOUNCEMENT_DRAFT, ARCHIVE_CATEGORY, AUTO_ANNOUNCEMENTS, BOOSTER, BY_HAND, CATEGORIES, CHANNELS, CLUB_KEY, COIN_FORMS, COLOR_LEVEL, COUNTER_NAME, CREATOR_KEYS,
+  EVERYONE_PERMISSIONS, FAQ, KEEP_CATEGORIES, LEVEL_ROLES, LEVEL_UP_MESSAGE, ONBOARDING, ROLES, ROLE_PANELS, RULES, STAFF_KEYS, SUPPORTER_TIERS,
+  TICKET_CATEGORY, TICKET_PANEL, VIP, WELCOME, WORK, XP_LEVEL, XP_LEVEL_PERCENT, currencyOf, perksEmbeds,
 } from '../config/serverBlueprint.js';
 import { getColor } from '../config/bot.js';
 import { PANEL_MODULES } from '../api/panelApi.js';
@@ -34,7 +34,9 @@ import { guildStore } from '../utils/featureKit.js';
 import { logger } from '../utils/logger.js';
 import { getAutomodConfig } from './automodService.js';
 import { getActivitySettings, updateActivitySettings } from './activity.js';
+import { getAnnouncer, newEntryId, saveAnnouncer } from './announcer.js';
 import { clearChallenges } from './challenge.js';
+import { ensureCoin } from './club/coin.js';
 import { clearClubShop } from './club/clubShop.js';
 import { updateGifs } from './club/gifs.js';
 import { clearHistory } from './club/history.js';
@@ -51,7 +53,8 @@ import { getLevelingConfig } from './leveling/leveling.js';
 import { levelFromRoleName } from './leveling/levelRestore.js';
 import { getMediaChannels } from './mediaChannels.js';
 import { getFeeds, updateFeed } from './notifications/youtube.js';
-import { SEASONAL_EVENTS, getSeason } from './seasonalEvents.js';
+import { updateMemory } from './memberMemory.js';
+import { SEASONAL_EVENTS, getSeason, updateSeason } from './seasonalEvents.js';
 import { getServerCounters } from './serverstatsService.js';
 import { getWhitelistConfig } from './minecraftWhitelist.js';
 
@@ -76,18 +79,19 @@ export const isRebuilding = (guildId) => running.has(guildId);
 // ---------- names ----------
 
 /** "💬 | chat" -> "chat", "Ogłoszenia" -> "ogloszenia". */
+export { aliasHits, boosterRole, errorText, flagsOf, loadMembers, makeRoles, postTexts, saveSnapshot, setOnboarding, setRulesScreen, supporterRoles, updateState, wireModules };
+
 export const foldName = (name) => String(name ?? '').toLowerCase().replace(/ł/g, 'l').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, ' ').trim();
 
 const aliasHits = (alias, folded) => (alias.endsWith('*') ? folded.startsWith(alias.slice(0, -1)) : folded === alias);
 
 /**
- * The item for a piece of the plan: the one an earlier run made or picked (`savedId`), then the exact name, then the aliases
- * in their order. An item already taken is skipped.
+ * The item for a piece of the plan: the exact name, then the aliases in their order. An item already taken is skipped.
  */
-function findByAlias(items, spec, taken, savedId = null) {
+function findByAlias(items, spec, taken) {
   const names = namesOf(spec);
-  const sure = items.find((item) => !taken.has(item.id) && item.id === savedId) ?? items.find((item) => !taken.has(item.id) && item.name === spec.name);
+  const sure = items.find((item) => !taken.has(item.id) && item.name === spec.name);
   if (sure) return sure;
   for (const alias of names) {
     const hit = items.find((item) => !taken.has(item.id) && aliasHits(alias, foldName(item.name)));
@@ -190,8 +194,14 @@ export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
     && !keep.channels.has(channel.id) && !/^ticket \d+/.test(foldName(channel.name)));
   const taken = new Set();
   const matched = new Map();
+  // First the channels an earlier run knows by id, for the whole plan: a name must not take a channel that already has a job.
   for (const spec of CHANNELS) {
-    const found = findByAlias(free.filter((channel) => typesFor(spec).includes(channel.type)), spec, taken, saved.channels?.[spec.key]);
+    const known = free.find((channel) => channel.id === saved.channels?.[spec.key] && !taken.has(channel.id));
+    if (known) { taken.add(known.id); matched.set(spec.key, known); }
+  }
+  for (const spec of CHANNELS) {
+    if (matched.has(spec.key)) continue;
+    const found = findByAlias(free.filter((channel) => typesFor(spec).includes(channel.type)), spec, taken);
     if (found) { taken.add(found.id); matched.set(spec.key, found); }
   }
   for (const spec of CHANNELS) {
@@ -210,11 +220,16 @@ export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
   const ordinary = roleList.filter((role) => !role.managed);
   const takenRoles = new Set();
   const roles = [];
+  const knownRoles = new Map();
+  for (const spec of ROLES) {
+    const known = spec.level ? null : ordinary.find((role) => role.id === saved.roles?.[spec.key] && !takenRoles.has(role.id));
+    if (known) { takenRoles.add(known.id); knownRoles.set(spec.key, known); }
+  }
   for (const spec of ROLES) {
     // With a level reset the old level roles go away with their members; otherwise they are renamed and keep them.
     const found = spec.level
       ? (has('l') ? null : ordinary.find((role) => !takenRoles.has(role.id) && levelFromRoleName(role.name) === spec.level) ?? null)
-      : findByAlias(ordinary, spec, takenRoles, saved.roles?.[spec.key]);
+      : knownRoles.get(spec.key) ?? findByAlias(ordinary, spec, takenRoles);
     if (found) takenRoles.add(found.id);
     if (!found && spec.optional) continue;
     roles.push({ spec, role: found });
@@ -352,9 +367,9 @@ export function overwritesFor(access, { guild, roles, voice = false }) {
     list.push(role(everyone, ['ViewChannel', 'ReadMessageHistory'], WRITE));
   } else if (access === 'read' || access === 'events' || kind === 'zone') {
     list.push(role(everyone, ['ViewChannel', 'ReadMessageHistory', 'AddReactions'], WRITE));
-    if (roles.admin) list.push(role(roles.admin, WRITE));
-    // A zone belongs to one person; the other channels are open to all three of the club.
-    for (const key of kind === 'zone' ? [person] : CREATOR_KEYS) if (roles[key]) list.push(role(roles[key], [...WRITE, 'MentionEveryone', 'AttachFiles', 'EmbedLinks']));
+    // A zone belongs to the rank of the club alone; the other channels are open to the admins too.
+    if (roles.admin && kind !== 'zone') list.push(role(roles.admin, WRITE));
+    for (const key of [kind === 'zone' ? person : CLUB_KEY]) if (roles[key]) list.push(role(roles[key], [...WRITE, 'MentionEveryone', 'AttachFiles', 'EmbedLinks']));
     if (access === 'events' && roles.host) list.push(role(roles.host, ['SendMessages', 'MentionEveryone']));
   } else if (access === 'open') {
     list.push(role(everyone, ['ViewChannel', 'AttachFiles', 'EmbedLinks']));
@@ -372,7 +387,18 @@ export function overwritesFor(access, { guild, roles, voice = false }) {
 
 // ---------- the run ----------
 
-const errorText = (error) => String(error?.rawError?.message ?? error?.userMessage ?? error?.message ?? error).slice(0, 200);
+/** What Discord did not like, with the field: "Invalid Form Body [prompts.0.options.1.emoji: Invalid emoji]". */
+function errorText(error) {
+  const found = [];
+  const walk = (node, path) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node._errors)) { found.push(`${path}: ${node._errors.map((entry) => entry.message ?? entry.code).join(', ')}`); return; }
+    for (const [key, value] of Object.entries(node)) walk(value, path ? `${path}.${key}` : key);
+  };
+  walk(error?.rawError?.errors, '');
+  const text = String(error?.rawError?.message ?? error?.userMessage ?? error?.message ?? error);
+  return (found.length ? `${text} [${found.slice(0, 6).join('; ')}]` : text).slice(0, 700);
+}
 const listKeys = async (client, prefix) => { const keys = await client.db.list(prefix); return Array.isArray(keys) ? keys : []; };
 
 /** Fills {chat}, {economy} ... with channel mentions. */
@@ -466,29 +492,48 @@ async function makeRoles(guild, plan, attempt) {
     const made = await attempt(`rola ${spec.name}`, () => (role ? role.edit(look) : guild.roles.create(look)));
     if (made ?? role) ids[spec.key] = (made ?? role).id;
   }
-  // Boosters and paying members of the YouTube channel: roles Discord manages, only their permissions change.
-  for (const role of paidRoles(guild)) {
-    if (role.editable) await attempt(`rola ${role.name}`, () => role.setPermissions(flagsOf(['AttachFiles', 'EmbedLinks', 'SendPolls']), REASON));
-  }
+  // Boosters and paying members of the YouTube channel hold roles Discord manages: the booster rank gets the look of the plan, both get their rights.
+  const booster = boosterRole(guild);
+  if (booster?.editable) await attempt('rola boostera', () => booster.edit({ name: BOOSTER.name, colors: { primaryColor: BOOSTER.color }, hoist: true, permissions: flagsOf(VIP), reason: REASON }));
+  for (const role of supporterRoles(guild)) if (role.editable) await attempt(`rola ${role.name}`, () => role.setPermissions(flagsOf(VIP), REASON));
   await attempt('kolejność ról', () => orderRoles(guild, plan, ids));
   return ids;
 }
 
 const boosterRole = (guild) => guild.roles.premiumSubscriberRole ?? null;
-const supporterRoles = (guild) => [...guild.roles.cache.values()].filter((role) => role.managed && role.tags?.integrationId && !role.tags?.botId);
-const paidRoles = (guild) => [boosterRole(guild), ...supporterRoles(guild)].filter(Boolean);
+/** Supporter ranks from the lowest to the highest. */
+const supporterRoles = (guild) => [...guild.roles.cache.values()].filter((role) => role.managed && role.tags?.integrationId && !role.tags?.botId).sort((a, b) => a.position - b.position);
+const paidRoles = (guild) => [...supporterRoles(guild).reverse(), boosterRole(guild)].filter(Boolean);
 
-/** Bots on top, then the blueprint with the paid roles after the artists, then whatever is left (old roles at the bottom). */
+/**
+ * Bots on top, then the plan with the paid ranks after the artists. A role the plan does not know keeps its half of the list:
+ * above the staff it stays on top, any other stands under the ranks and above the pings.
+ */
 async function orderRoles(guild, plan, ids) {
+  // Fresh from Discord: many roles were just made, and the cache may hold old places.
+  await guild.roles.fetch?.().catch(() => null);
   const movable = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id && role.editable).sort((a, b) => b.position - a.position);
   const known = new Set(movable.map((role) => role.id));
-  const order = movable.filter((role) => role.tags?.botId).map((role) => role.id);
+  const planned = new Set([...Object.values(ids), ...paidRoles(guild).map((role) => role.id)]);
+  const others = movable.filter((role) => !planned.has(role.id) && !role.tags?.botId);
+  const staffPlace = guild.roles.cache.get(ids.admin)?.position ?? Infinity;
+  const order = [...movable.filter((role) => role.tags?.botId), ...others.filter((role) => role.position > staffPlace)].map((role) => role.id);
   for (const spec of ROLES) {
+    if (spec.key === 'youtube') order.push(...others.map((role) => role.id));
     if (ids[spec.key]) order.push(ids[spec.key]);
     if (spec.key === 'artist') order.push(...paidRoles(guild).map((role) => role.id));
   }
   order.push(...movable.map((role) => role.id));
   const final = [...new Set(order)].filter((id) => known.has(id));
+  // Discord refuses a place at or above the bot's own ("Missing Permissions") and compares the raw numbers. Many roles made at once
+  // share one raw number, so the plan may not fit under the bot; moving one role makes Discord number all of them again.
+  const rawMine = () => { const top = guild.members.me?.roles?.highest; return top?.rawPosition ?? top?.position ?? Infinity; };
+  if (final.length >= rawMine()) {
+    await guild.roles.setPositions([{ role: final.at(-1), position: 1 }]);
+    await guild.roles.fetch?.().catch(() => null);
+  }
+  const mine = rawMine();
+  if (final.length >= mine) throw new Error(`rola bota stoi na miejscu ${mine}, a pod nią musi się zmieścić ${final.length} ról. Przeciągnij rolę bota na samą górę`);
   await guild.roles.setPositions(final.map((id, index) => ({ role: id, position: final.length - index })));
 }
 
@@ -544,7 +589,7 @@ async function makeChannels(client, guild, plan, roles, attempt) {
 
   await attempt('kolejność kanałów', async () => {
     const kept = plan.keptCategories.filter((category) => category.id !== ids.ticketCategory).map((category) => category.id);
-    const top = [parents.stats, parents.start, parents.help, parents.community, parents.economy, ...kept, parents.voice, ids.ticketCategory, parents.staff, archiveId].filter(Boolean);
+    const top = [parents.stats, parents.start, parents.creators, parents.help, parents.community, parents.economy, ...kept, parents.voice, ids.ticketCategory, parents.staff, archiveId].filter(Boolean);
     await guild.channels.setPositions(top.map((id, position) => ({ channel: id, position })));
     await guild.channels.setPositions(CHANNELS.filter((spec) => ids[spec.key]).map((spec, position) => ({ channel: ids[spec.key], position })));
   });
@@ -581,9 +626,11 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
   const set = (name, body) => attempt(`moduł ${name}`, () => PANEL_MODULES[name](client, guild, body));
   const has = (id) => Boolean(id) && guild.roles.cache.has(id);
   const c = channels;
+  const tiers = supporterRoles(guild).map((role, index) => ({ role, ...SUPPORTER_TIERS[Math.min(index, SUPPORTER_TIERS.length - 1)] }));
+  const paid = [...(boosterRole(guild) ? [{ role: boosterRole(guild), ...BOOSTER }] : []), ...tiers];
 
   if (c.welcome) {
-    await set('welcome', { enabled: true, channelId: c.welcome, style: 'embed', title: WELCOME.title, message: WELCOME.message, color: WELCOME.color });
+    await set('welcome', { enabled: true, channelId: c.welcome, style: 'embed', embedTitle: WELCOME.title, message: WELCOME.message, embedColor: WELCOME.color, ping: false });
     await attempt('powitanie', () => updateWelcomeConfig(client, guild.id, { welcomeCard: true }));
   }
   if (roles.member) await set('autorole', { roleIds: [roles.member] });
@@ -605,33 +652,52 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
     ...(c.levels ? { levelUpChannel: c.levels } : {}), levelUpMessage: LEVEL_UP_MESSAGE,
     rewards: LEVEL_ROLES.filter((entry) => roles[`level${entry.level}`]).map((entry) => ({ level: entry.level, roleId: roles[`level${entry.level}`] })),
     channels: { mode: 'block', list: [c.economy, c.commands].filter(Boolean) },
-    roleMultipliers: roles.og ? [{ id: roles.og, percent: 110 }] : [],
+    roleMultipliers: [
+      ...(roles.og ? [{ id: roles.og, percent: 110 }] : []),
+      ...LEVEL_ROLES.filter((entry) => entry.level >= XP_LEVEL && roles[`level${entry.level}`]).map((entry) => ({ id: roles[`level${entry.level}`], percent: XP_LEVEL_PERCENT })),
+      ...paid.map(({ role, percent }) => ({ id: role.id, percent })),
+    ],
+    // Who leaves and comes back keeps the level (services/memberMemory.js keeps the roles).
+    clearOnLeave: false, moneyPerLevel: 0,
   });
-  if (c.chat) await set('chat', { channelId: c.chat, ...(roles.pingDead ? { deadChat: { roleId: roles.pingDead } } : {}) });
+  await attempt('pamięć o ludziach', () => updateMemory(guild.id, (data) => { data.staffChannelId = c.staffChat ?? null; }));
+  // The daily list of missions and /daily is gone with them; prizes of the chat games fit the new pay.
+  if (c.chat) await set('chat', { announce: { enabled: false }, drops: { reward: 100 }, question: { reward: 300 }, channelId: c.chat, ...(roles.pingDead ? { deadChat: { roleId: roles.pingDead } } : {}) });
   if (c.klubis) await set('klubis', { talkChannels: [c.klubis] });
   if (c.fanart) {
-    const current = (await getMediaChannels(guild.id)).filter((entry) => guild.channels.cache.has(entry.channelId));
+    const current = (await getMediaChannels(guild.id)).filter((entry) => guild.channels.cache.has(entry.channelId) && entry.channelId !== c.featured);
     if (!current.some((entry) => entry.channelId === c.fanart)) current.push({ channelId: c.fanart, reactions: ['❤️'], deleteOther: true, thread: true });
     await set('mediachannels', { channels: current });
   }
-  if (c.boosts) await set('serverboost', { enabled: true, channelId: c.boosts, ...(before.posts?.boosts ? {} : { postInfo: c.boosts }) });
+  const coin = await attempt('ikonka klub coinsów', () => ensureCoin(client)) ?? '🟢';
 
   const settings = await getEconomySettings(guild.id);
   const stillSold = settings.shop.roles.filter((entry) => has(entry.roleId));
   await set('economy', {
     channels: { mode: 'allow', list: [c.economy, c.commands].filter(Boolean) },
     events: { ...(c.events ? { channelId: c.events } : {}), ...(roles.pingEvents ? { roleId: roles.pingEvents } : {}) },
-    shop: { roles: stillSold }, currency: CURRENCY, commands: { work: WORK },
+    shop: { roles: stillSold }, currency: currencyOf(coin), clearOnLeave: false, payTaxPercent: 20,
+    commands: { work: WORK, wordle: { reward: 300 } }, quiz: { reward: 300 }, missions: { enabled: false }, reminders: { enabled: false },
   });
   await attempt('moduł ekonomii klubu', () => updateEconomySettings(guild.id, (data) => {
     data.workCode = true;
-    data.clubShop = { roles: { business: roles.business, rich: roles.rich, advisor: roles.advisor }, colorBelow: roles.active ?? null };
-    data.income = { autoRoleId: roles.business ?? null, bonuses: ROLES.filter((spec) => spec.bonus && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], percent: spec.bonus })), roles: [
+    data.currency.forms = [...COIN_FORMS];
+    data.clubShop = {
+      roles: { business: roles.business, rich: roles.rich, advisor: roles.advisor }, colorBelow: roles.active ?? null, zoneChannelId: c.supporterChat ?? null,
+      colorRoles: [...paid.map(({ role }) => role.id), ...LEVEL_ROLES.filter((entry) => entry.level >= COLOR_LEVEL).map((entry) => roles[`level${entry.level}`])].filter(Boolean),
+    };
+    data.income = { earnings: paid.map(({ role, percent }) => ({ roleId: role.id, percent })), autoRoleId: roles.business ?? null, bonuses: ROLES.filter((spec) => spec.bonus && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], percent: spec.bonus })), roles: [
       ...ROLES.filter((spec) => spec.income && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], amount: spec.income })),
-      ...(boosterRole(guild) ? [{ roleId: boosterRole(guild).id, amount: BOOSTER_INCOME }] : []),
-      ...supporterRoles(guild).map((role) => ({ roleId: role.id, amount: SUPPORTER_INCOME })),
+      ...paid.map(({ role, income }) => ({ roleId: role.id, amount: income })),
     ] };
   }));
+  // After the currency, so the amounts on the message are right. No cash, pack or event: the perks are the ones from the film.
+  if (c.boosts) await set('serverboost', { enabled: true, channelId: c.boosts, message: 'Dzięki za boosta {user}! 💜', cashReward: 0, pack: null, moneyPercent: 0, xpPercent: 0, eventMinutes: 0, postInfo: c.boosts });
+  // Holiday money (candies, cookies) had its own shop and commands; only the klub coins stay.
+  for (const event of SEASONAL_EVENTS) await attempt(`event ${event.id}`, async () => { if ((await getSeason(event, guild.id)).enabled) await updateSeason(event, guild.id, (data) => { data.enabled = false; }); });
+  if (c.news && !(await getAnnouncer(guild.id)).length) {
+    await attempt('ogłoszenia bota', () => saveAnnouncer(guild.id, [{ id: newEntryId(), enabled: true, channelId: c.news, ping: 'none', day: null, deleteOld: false, ...structuredClone(AUTO_ANNOUNCEMENTS) }]));
+  }
 
   await attempt('moduł aktywni', () => updateActivitySettings(guild.id, (data) => {
     Object.assign(data, { enabled: true, channelId: c.events ?? c.chat ?? null, roleId: roles.active ?? null, kingChannelId: c.king ?? null, newestChannelId: c.newest ?? null, richRoleId: roles.richest ?? null, skipChannels: [c.economy, c.commands].filter(Boolean) });
@@ -640,7 +706,8 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
   if (c.economy) await attempt('lotto', () => updateLotto(guild.id, (data) => { data.channelId = c.economy; }));
   if (c.gifs) await attempt('archiwum gifów', () => updateGifs(guild.id, (data) => { data.channelId = c.gifs; }));
   for (const feed of await getFeeds(guild.id)) {
-    if (roles.pingFilms) await attempt(`powiadomienia ${feed.name}`, () => updateFeed(guild.id, feed.id, { roleId: roles.pingFilms }));
+    // Films ping everyone (owner, 2026-12-29).
+    if (feed.roleId !== guild.id) await attempt(`powiadomienia ${feed.name}`, () => updateFeed(guild.id, feed.id, { roleId: guild.id }));
   }
   const counters = await getServerCounters(client, guild.id);
   if (c.counter && !counters.length) await attempt('licznik osób', () => PANEL_MODULES.adoptCounter(client, guild, c.counter, COUNTER_NAME));
@@ -665,7 +732,7 @@ async function postTexts(guild, { channels: c, before, attempt }) {
   const perks = c.perks ? guild.channels.cache.get(c.perks) : null;
   if (perks) {
     await attempt('bonusy', async () => {
-      const payload = { embeds: perksEmbeds((amount) => money(guild.id, amount)).map((entry) => embedOf({ ...entry, description: withChannels(entry.description, c) })) };
+      const payload = { embeds: perksEmbeds((amount) => money(guild.id, amount), c.supporterChat ? `<#${c.supporterChat}>` : null).map((entry) => embedOf({ ...entry, description: withChannels(entry.description, c) })) };
       const old = posts.perks ? await perks.messages.fetch(posts.perks).catch(() => null) : null;
       posts.perks = (old ? await old.edit(payload) : await perks.send(payload))?.id ?? posts.perks;
     });
@@ -718,17 +785,50 @@ async function postTexts(guild, { channels: c, before, attempt }) {
   await updateState(guild.id, (data) => { data.posts = posts; });
 }
 
-/** "Przeczytaj i zaakceptuj regulamin" before the first message. Discord has this for bots but does not promise it, so a refusal is a warning. */
-const setRulesScreen = (guild) => guild.client.rest.patch(`/guilds/${guild.id}/member-verification`, {
-  body: { enabled: true, form_fields: JSON.stringify([{ field_type: 'TERMS', label: 'Przeczytaj i zaakceptuj regulamin serwera', required: true, values: RULES }]) },
-});
+/** Tries each shape until Discord takes one. Throws the first refusal, which says the most. */
+async function firstThatWorks(shapes) {
+  let refusal = null;
+  for (const shape of shapes) {
+    try {
+      return await shape();
+    } catch (error) {
+      refusal ??= error;
+      logger.info(`Discord refused: ${errorText(error)}`);
+    }
+  }
+  throw refusal;
+}
 
-async function setOnboarding(guild, roles, channels) {
-  const prompts = ONBOARDING.questions.map((question) => ({
-    title: question.title, singleSelect: question.single, required: question.required, inOnboarding: true, type: 0,
-    options: question.options.filter((option) => roles[option.role]).map((option) => ({ title: option.title, description: option.description ?? null, emoji: option.emoji, roles: [roles[option.role]], channels: [] })),
-  }));
-  await guild.editOnboarding({ prompts, defaultChannels: ONBOARDING.channels.map((key) => channels[key]).filter(Boolean), enabled: true, mode: 0, reason: REASON });
+/** "Przeczytaj i zaakceptuj regulamin" before the first message. Bots may set it, but Discord does not promise the shape. */
+function setRulesScreen(guild) {
+  const field = { field_type: 'TERMS', label: 'Przeczytaj i zaakceptuj regulamin serwera', required: true, values: [...RULES] };
+  const send = (body) => guild.client.rest.patch(`/guilds/${guild.id}/member-verification`, { body });
+  return firstThatWorks([
+    () => send({ enabled: true, form_fields: [field] }),
+    () => send({ enabled: true, form_fields: [{ ...field, description: null, automations: null }], description: null }),
+    () => send({ enabled: true, form_fields: JSON.stringify([field]) }),
+  ]);
+}
+
+/** The questions after "Dołącz". Sent as Discord documents them; a plain version without emoji when the first is refused. */
+function setOnboarding(guild, roles, channels) {
+  const everyone = guild.roles.everyone.id;
+  const visible = ONBOARDING.channels.map((key) => channels[key]).filter((id) => id && guild.channels.cache.get(id)?.permissionsFor(everyone)?.has?.(P.ViewChannel) !== false);
+  // Discord asks for an id also for a new question and answer.
+  const newId = () => String(SnowflakeUtil.generate());
+  const body = ({ emoji = true, all = true, mode = 0 } = {}) => ({
+    enabled: true, mode,
+    default_channel_ids: all ? visible : visible.slice(0, 12),
+    prompts: ONBOARDING.questions.map((question) => ({
+      id: newId(), type: 0, title: question.title, single_select: question.single, required: question.required, in_onboarding: true,
+      options: question.options.filter((option) => roles[option.role]).map((option) => ({
+        id: newId(), title: option.title, description: option.description || null, channel_ids: [], role_ids: [roles[option.role]],
+        ...(emoji && option.emoji ? { emoji_id: null, emoji_name: option.emoji, emoji_animated: false } : {}),
+      })),
+    })).filter((prompt) => prompt.options.length),
+  });
+  const send = (shape) => guild.client.rest.put(`/guilds/${guild.id}/onboarding`, { body: body(shape), reason: REASON });
+  return firstThatWorks([() => send({}), () => send({ emoji: false }), () => send({ emoji: false, all: false }), () => send({ mode: 1 }), () => send({ emoji: false, mode: 1 })]);
 }
 
 // ---------- OG ----------

@@ -275,11 +275,11 @@ export async function klubisFact(message, text, { now = Date.now(), random = Mat
     const warnings = await activeWarnings(guild.id, author.id, settings, now);
     return warnings.length ? `Masz ${warnings.length} ${plural(warnings.length, 'ostrzeżenie', 'ostrzeżenia', 'ostrzeżeń')} 🚨 Liczą się przez ${settings.expireDays} ${plural(settings.expireDays, 'dzień', 'dni', 'dni')}.` : 'Masz czysto, zero ostrzeżeń 😇';
   }
-  if (/\bdaily\b|\bdejli\b/.test(text) && /\b(moge|mam|kiedy|odebrac|czy|moje|ile)\b/.test(text)) {
+  if (/\bdaily\b|\bdejli\b|\bcollect\b/.test(text) && /\b(moge|mam|kiedy|odebrac|czy|moje|ile)\b/.test(text)) {
     const settings = await getEconomySettings(guild.id);
     const data = await getEconomyData(client, guild.id, author.id);
-    const wait = (data.lastDaily || 0) + cooldownMs(settings.commands.daily.cooldownMinutes) - now;
-    return wait > 0 ? `Następne daily za ${waitOf(wait)} ⏰` : 'Daily czeka, odbierz: `/daily` 💰';
+    const wait = (data.lastCollect || 0) + cooldownMs(settings.commands.collect.cooldownMinutes) - now;
+    return wait > 0 ? `Następny dochód za ${waitOf(wait)} ⏰` : 'Dzienny dochód czeka, odbierz: `/collect` 💰';
   }
   if (/\bile (jest )?(tu )?(nas|osob|ludzi|czlonkow)\b|\bile osob\b/.test(text)) {
     const people = guild.memberCount ?? guild.members?.cache?.size ?? 0;
@@ -311,7 +311,7 @@ export async function klubisFact(message, text, { now = Date.now(), random = Mat
       if (data) rows.push({ id: key.replace(prefix, ''), total: (data.wallet || 0) + (data.bank || 0) });
     }
     const top = rows.sort((a, b) => b.total - a.total).slice(0, TOP_SHOWN);
-    return top.length ? `Najwięcej kasy: ${top.map((row) => `<@${row.id}> (${money(guild.id, row.total)})`).join(', ')} 💰` : 'Cały ranking pokaże `/topkasa` 💰';
+    return top.length ? `Najwięcej kasy: ${top.map((row) => `<@${row.id}> (${money(guild.id, row.total)})`).join(', ')} 💰` : 'Cały ranking pokaże `/topka` 💰';
   }
   if (/\bkto ma (najwyzszy|najwiekszy) (poziom|level|lvl)\b|\bkto ma najwiecej (xp|expa)\b/.test(text)) {
     const top = await getLeaderboard(client, guild.id, TOP_SHOWN);

@@ -3,6 +3,7 @@
 // names, the moderators, the warning ladder, the level roles, the Minecraft whitelist. Members ask these in many ways and mostly without "?",
 // so the patterns are wide. Returns null when the message is not such a question or the data is not there; the skills still answer then.
 
+import { isClubEconomy } from '../config/commands/clubEconomy.js';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { fold, plural } from './klubisBrain.js';
 import { PACKS } from './collections.js';
@@ -96,25 +97,25 @@ const ruleChannel = (message) => {
 };
 const QA = [
   [/\b(jak|po co|co|czy)\b.*\bbank\w*\b|\bjak (wplacic|wyplacic|schowac)\b/,
-    '`/bank wplac` chowa kasę przed `/rob`, `/bank wyplac` ją wyjmuje. Bank nie płaci odsetek 🏦'],
+    'Banku już nie ma, bo nikt cię nie okradnie. Klub coinsy masz w portfelu: `/saldo` 💚'],
   [/\bjak\b.*\b(ochroni\w*|chroni\w*|zabezpiecz\w*|uchroni\w*|obroni\w*)\b.*\b(rob(a|em|ie|y|u|owaniem)?|kradziez\w*|okradani\w*|zlodziej\w*|kas[aeyi]|kase)\b/,
-    '`/bank wplac` chowa kasę, a „Ochrona banku” w `/ulepszenia` zmniejsza, ile `/rob` zabiera z banku 🛡️'],
+    'Nikt cię nie okradnie, na serwerze nie ma już kradzieży 🛡️'],
   [/\b(jak|czy)\b.*\b(okras\w*|ukras\w*|obrabow\w*|krasc|okradac|okrada\w*|rob(a|em|ie|y|u)?|robowa\w*)\b/,
-    '`/rob @ktoś` zabiera 80% portfela i 50% banku 🦹 Przed nim chroni `/bank wplac` i „Ochrona banku” w `/ulepszenia`.'],
+    'Kradzieży już nie ma 😇 Klub coinsy przelejesz komuś przez `/pay`.'],
   [/\b(jak|gdzie|skad)\b.*\b(zdoby\w*|dosta\w*|kupi\w*|zebra\w*|miec|bra\w*|wzia\w*)\b.*\bkart\w*\b/,
-    'Karty są w paczkach: `/paczka` 📦 Kolekcja: `/index`, pięć takich samych połączysz w `/polacz`.'],
+    'Paczek i kart już nie ma. Teraz zarabiasz w `/work`, a rangi kupujesz w `/shop` 🏪'],
   [/\bco (mozna|moge|da sie) (tu )?kupic\b|\bco jest w sklepie\b|\bgdzie (jest )?sklep\b/,
-    '`/sklep` ma narzędzia i przedmioty, `/ulepszenia` stałe bonusy, `/paczka` karty, `/boosty` potki x2 🛒'],
+    'W `/shop` są rangi Biznesmen, Bogacz i Doradca, własny kolor nicku i mnożnik XP 🏪'],
   [/\bjak (dziala|grac w|ogarnac) (ta |tu )?ekonomi\w*\b|\bo co chodzi w ekonomii\b/, (message) => {
     const [guide] = topicChannels(message, 'Ekonomia');
-    return `Zarabiasz: \`/work\`, \`/daily\`, \`/nagraj\`, \`/fish\`. Chowasz w \`/bank\`, wydajesz w \`/sklep\` i \`/ulepszenia\`, ryzykujesz w kasynie 💰${guide ? ` Poradnik: ${channelLink(guide)}` : ''}`;
+    return `Zarabiasz: \`/work\`, \`/collect\` i \`/wyzwanie\`. Wydajesz w \`/shop\`, inwestujesz w \`/crypto\`, ryzykujesz w \`/roulette\` i \`/blackjack\` 💰${guide ? ` Poradnik: ${channelLink(guide)}` : ''}`;
   }],
   [/\b(jak|skad|gdzie)\b.*\b(zdoby\w*|dosta\w*|zebra\w*|zbiera\w*|miec)\b.*\b(cukier\w*|pierni\w*|pisan\w*|walut\w*|muszl\w*|lizak\w*)\b/,
-    'Walutę eventu dostajesz za pisanie na czacie, prace, gierki i dropy, a codzienną porcję daje `/event zbierz` 🍬 Sklep: `/event sklep`'],
+    'Walut z eventów już nie ma, są tylko klub coinsy 💚 Zarabiasz w `/work` i `/collect`'],
   [/\bco (daje|daja|da) (wysoki |wyzszy )?(poziom|level|lvl)\w*\b|\bpo co (mi )?(poziom|level|lvl)\w*\b/,
-    'Wyższy poziom to lepsze prace w `/work`, kasa za każdy level i rangi za poziomy ⭐'],
+    'Od 5 poziomu wysyłasz zdjęcia, od 10 GIF-y, a wyższa ranga daje więcej z `/collect` ⭐'],
   [/\bjak (szybko |szybciej )?awans\w*\b|\b(jak|skad|za co|czym)\b(?!.*\bsprawdz\w*).*\b(xp|expa?|poziom\w*|level\w*|lvl)\b/,
-    'XP leci za pisanie na czacie i rozmowy na głosowym ⭐ Szybciej: `/boosty` (x2 XP) i boost serwera. Spam nic nie daje.'],
+    'XP leci za pisanie na czacie i rozmowy na głosowym ⭐ Szybciej: mnożnik XP z `/shop` i boost serwera. Spam nic nie daje.'],
   [/\bjak\b.*\b(wygrac|wziac udzial|zapisac|dolaczyc|wejsc)\b.*\b(konkurs\w*|giveaway\w*|losowani\w*)\b/,
     'Kliknij przycisk pod konkursem i czekaj na losowanie 🎉 Jeśli konkurs ma wymagania (poziom, rola), są napisane w nim.'],
   [/\bjak\b.*\b(wejsc|dolaczyc|wbic|gadac)\b.*\b(vc|glosow\w*|kanal glosowy)\b/, (message) => {
@@ -126,7 +127,7 @@ const QA = [
   [/^(a |no )?co (ty )?(umiesz|potrafisz)( robic| zrobic)?$/,
     'Odpowiadam na pytania o serwer: kasa, poziomy, boost, kanały, kary 🤖 Pamiętam, co o sobie piszesz, rzucam kostką, przypominam i liczę. Komendy: `/komendy`'],
   [/\bjakie (sa |masz |tu )?(komendy|polecenia)\b|\bjak (uzywac|korzystac z|uzyc) (bota|komend)\b|\bco (sie )?(tu |tutaj )(sie )?robi\b|\bco (tu |tutaj )?(mozna|da sie) (tu |tutaj )?(robic|porobic)\b/,
-    'Wszystkie komendy pokaże `/komendy` 📋 Na start: `/daily`, `/work`, `/profil`, a dla zabawy `/wordle` i `/paczka`.'],
+    'Wszystkie komendy pokaże `/komendy` 📋 Na start: `/work`, `/collect`, `/poziom`, a dla zabawy `/wordle` i `/roulette`.'],
   [/\bjakie (sa )?(tu )?(zasady|reguly)\b|\bco (jest )?(zakazane|zabronione)\b|\bczego nie (wolno|mozna)\b/,
     (message) => `Zasady są na ${ruleChannel(message)} 📜 W skrócie: bez wyzwisk, spamu i reklam.`],
   [/\bco nowego\b.*\b(bot\w*|klubis\w*|serwer\w*|dc|discord\w*)\b|\bjakie (sa )?nowosci\b|\bco (nowego )?(dodaliscie|dodales|dodal|zmieniliscie|zmieniles)\b/, (message) => {
@@ -200,8 +201,8 @@ const ticketPlace = (message) => {
 
 async function boostAnswer(message, text, asks) {
   const { guild } = message;
-  if (POTIONS.test(text)) return 'Potki x2 to `/boosty`, a nagrody za boost serwera: `/booster info` ⚡';
-  if (BOOSTED.test(text)) return 'Dzięki za boosta 💜 Nagrody przyjdą same, najpóźniej po 10 minutach. Status: `/booster info`';
+  if (POTIONS.test(text)) return 'Mnożnik XP kupisz w `/shop`. Boost serwera to co innego: kliknij nazwę serwera nad listą kanałów ⚡';
+  if (BOOSTED.test(text)) return 'Dzięki za boosta 💜 Bonusy przyjdą same, najpóźniej po 10 minutach';
   if (BOOST_ELSEWHERE.test(text)) return null;
   if (!asks && text.split(' ').length > SHORT_WORDS) return null;
   if (BOOST_WHO.test(text) && !BOOST_ME.test(text.replace(/\bboostuje\b/, ''))) {
@@ -223,6 +224,7 @@ async function boostAnswer(message, text, asks) {
     return 'Kliknij nazwę serwera nad listą kanałów, potem „Boost serwera” 💎 Boosty są w Nitro albo kupujesz je osobno. Nagrody przyjdą same.';
   }
   const settings = await getEconomySettings(guild.id);
+  if (isClubEconomy(settings)) return 'Za boost: 1.3x zarobków i XP, więcej z `/collect`, zmiana nicku i jego koloru oraz strefa Wspierających i Boosterów 🔮';
   if (!perksOn(settings)) return 'Nagrody za boost są tu wyłączone. Boost i tak daje serwerowi więcej emoji i lepszy dźwięk na głosowych 💜';
   const boost = settings.serverBoost;
   const pack = PACKS.find((item) => item.id === boost.pack);
@@ -337,7 +339,7 @@ async function otherAnswer(message, text, asks) {
     if (!/\bwhitelist\w*\b/.test(text)) return 'Club SMP to prywatny serwer youtuberów, nie da się na niego wejść 🔒 Kto gra: <https://pikczu.pl/smp>';
   }
   if (SMP_WHO.test(text) && SMP_PEOPLE.test(text)) return 'Kto gra na Club SMP: <https://pikczu.pl/smp> 👀';
-  if (EARN.test(text)) return 'Kasa: `/work`, `/daily`, `/nagraj`, `/fish`, `/beg` i misje w `/misje` 💰 Z ryzykiem: `/crime`, `/rob` i kasyno. Trzymaj ją w `/bank`.';
+  if (EARN.test(text)) return 'Kasa: `/work`, `/collect` i `/wyzwanie` 💰 Z ryzykiem: `/roulette`, `/blackjack`, `/coinflip` i `/lotto` o 18:00.';
   return null;
 }
 
@@ -350,7 +352,7 @@ export async function serverAnswer(message, text, raw = message.content) {
     const boost = await boostAnswer(message, text, asks);
     if (boost) return boost;
   }
-  if (NEWCOMER.test(text)) return `Witaj! 👋 Zacznij od regulaminu na ${ruleChannel(message)}, potem \`/daily\` i \`/work\`. O serwer pytaj mnie śmiało.`;
+  if (NEWCOMER.test(text)) return `Witaj! 👋 Zacznij od regulaminu na ${ruleChannel(message)}, potem \`/work\` i \`/collect\`. O serwer pytaj mnie śmiało.`;
   return channelAnswer(message, text) ?? await staffAnswer(message, text, asks) ?? await otherAnswer(message, text, asks)
     ?? (asks ? questionAnswer(message, text) : null);
 }

@@ -7,6 +7,7 @@ import { Collection, ActionRowBuilder, MessageFlags } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { handleInteractionError } from '../../utils/errorHandler.js';
 import { t, trAny } from '../../i18n/index.js';
+import { isRetired } from '../../config/commands/clubEconomy.js';
 import { categoryIcon, formatCategoryName } from '../../config/commands/helpCategories.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -116,7 +117,8 @@ async function createCategoryCommandsMenu(category, client) {
             if (commandData) {
                 if (
                     commandData.name === "pomoc" ||
-                    commandData.name === "commandlist"
+                    commandData.name === "commandlist" ||
+                    isRetired(commandData.name)
                 )
                     continue;
 
@@ -245,7 +247,8 @@ export async function createAllCommandsMenu(page = 1, client) {
                 if (commandData) {
                     if (
                         commandData.name === "pomoc" ||
-                        commandData.name === "commandlist"
+                        commandData.name === "commandlist" ||
+                        isRetired(commandData.name)
                     )
                         continue;
 

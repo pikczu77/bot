@@ -10,6 +10,7 @@
 // missions of a day give a free Starter pack, all three of a week a free Collector pack.
 // Rewards follow the server's earnings multiplier (no Fortune). Views: /misje and /osiagniecia.
 
+import { isClubEconomy } from '../config/commands/clubEconomy.js';
 import { t } from '../i18n/index.js';
 import { createEmbed } from '../utils/embeds.js';
 import { dayKey, nextMidnight, nextWeekStart, weekKey } from '../utils/warsawTime.js';
@@ -356,6 +357,8 @@ export function recordProgress(userData, events, { settings, now = Date.now(), r
   delete stats.casinoPayout;
   delete stats.casinoDraw;
   userData.stats = stats;
+  // The economy from the film has no missions, badges or packs: only the counts are kept.
+  if (isClubEconomy(settings)) return result;
 
   ensureMissions(userData, now, random);
   for (const scope of missionsEnabled(settings) ? ['daily', 'weekly'] : []) {

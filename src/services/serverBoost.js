@@ -13,6 +13,8 @@
 // info: { channelId, messageId, rev } } (the "what a boost gives" message posted from the panel).
 // nextRewardAt stays after a boost ends: taking a boost off and on again pays nothing extra.
 
+import { isClubEconomy } from '../config/commands/clubEconomy.js';
+import { boosterPerks } from '../config/serverBlueprint.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageType } from 'discord.js';
 import { createEmbed } from '../utils/embeds.js';
 import { getEconomyData, setEconomyData } from '../utils/economy.js';
@@ -129,7 +131,7 @@ function thanksMessage(guild, member, settings, entry, { thanks, reward, partyMi
     lines.push(`🎁 ${parts.join(' · ')}`);
   }
   if (partyMinutes) lines.push(t`💸 **Double money for everyone** for ${partyMinutes} min!`);
-  lines.push(t`-# What a boost gives: \`/booster info\``);
+  if (!isClubEconomy(settings)) lines.push(t`-# What a boost gives: \`/booster info\``);
   return {
     content: member.toString(),
     embeds: [createEmbed({ description: lines.join('\n'), color: COLOR, footer: false })],
@@ -256,9 +258,14 @@ export async function runServerBoost(client) {
 
 const UNKNOWN_MESSAGE = 10008;
 // Bump when the text changes: the job edits a message posted earlier once. 2 = no own role in the list.
-const INFO_REV = 2;
+// 3 = the perks from the film.
+const INFO_REV = 3;
 
 export function boostInfoMessage(guild, settings) {
+  if (isClubEconomy(settings)) {
+    const zone = settings.clubShop?.zoneChannelId;
+    return { embeds: [createEmbed({ ...boosterPerks((amount) => money(guild.id, amount), zone ? `<#${zone}>` : null), footer: false })], components: [], allowedMentions: { parse: [] } };
+  }
   const lines = perksOn(settings)
     ? [t`Boost **${guild.name}** and you get:`, '', ...perkLines(guild.id, settings.serverBoost)]
     : [t('⚠️ Booster rewards are turned off on this server.')];

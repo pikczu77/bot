@@ -7,13 +7,15 @@
 // changes. Posting again in the same channel edits (or replaces) the earlier message.
 // The menu is handled by src/interactions/selectMenus/economy/guide.js.
 
+import { isClubEconomy } from '../../../config/commands/clubEconomy.js';
+import { GUIDE_EMBEDS } from '../../../config/serverBlueprint.js';
 import { ActionRowBuilder, ChannelType, MessageFlags, PermissionFlagsBits, StringSelectMenuBuilder } from 'discord.js';
 import { createEmbed, successEmbed } from '../../../utils/embeds.js';
 import { guildStore } from '../../../utils/featureKit.js';
 import { createError, ErrorTypes, withErrorHandling } from '../../../utils/errorHandler.js';
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
 import { logger } from '../../../utils/logger.js';
-import { cooldownMs, getEconomySettings, getShopItems, money } from '../../../services/economySettings.js';
+import { cachedEconomySettings, cooldownMs, getEconomySettings, getShopItems, money } from '../../../services/economySettings.js';
 import {
   BANK_STEAL_BASE_PERCENT, BANK_STEAL_MIN_PERCENT, BANK_STEAL_STEP_PERCENT, LUCK_PER_LEVEL, STAMINA_PER_LEVEL,
   UPGRADES, describeUpgradeEffect, getUpgrade, upgradePrice,
@@ -44,7 +46,7 @@ import { MERGE_COUNT } from '../../../services/cardMerge.js';
 const store = guildStore('economy-guide', { channelId: null, messageIds: [], version: 1 });
 
 // Bump when the channel message changes (text or menu topics): the bot then edits the posted guides at startup.
-export const GUIDE_VERSION = 11;
+export const GUIDE_VERSION = 12;
 
 export const GUIDE_MENU_ID = 'poradnik';
 const GUIDE_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -370,6 +372,10 @@ export function guideMenu({ selected = null, inTutorial = false } = {}) {
 
 /** The message posted in the channel: a short intro and the topic menu. */
 export function buildGuideMessage(guild = null) {
+  // The economy from the film has a short guide without a menu (config/serverBlueprint.js).
+  if (guild && isClubEconomy(cachedEconomySettings(guild.id))) {
+    return { embeds: GUIDE_EMBEDS.map((entry) => createEmbed({ ...entry, footer: false })), components: [], allowedMentions: { parse: [] } };
+  }
   const embed = createEmbed({
     title: t('📊 Server economy'),
     description: lines(
@@ -449,6 +455,7 @@ export async function refreshEconomyGuides(client) {
     try {
       const stored = await store.get(guild.id);
       if (!stored.channelId || stored.messageIds?.length !== 1 || (Number(stored.version) || 1) >= GUIDE_VERSION) continue;
+      await getEconomySettings(guild.id);
       const channel = guild.channels.cache.get(stored.channelId);
       const message = await channel?.messages?.fetch(stored.messageIds[0]).catch(() => null);
       if (!message) continue;

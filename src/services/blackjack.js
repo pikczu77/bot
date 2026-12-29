@@ -108,7 +108,7 @@ export function dealerPlay(game, random = Math.random) {
  * Result of a finished hand: 'blackjack' | 'win' | 'push' | 'lose', and what goes back to
  * the wallet (the bet was taken when the game started).
  */
-export function settle(game) {
+export function settle(game, evenPayout = EVEN_MONEY_PAYOUT) {
   const player = handValue(game.player).total;
   const dealer = handValue(game.dealer).total;
   const playerNatural = isBlackjack(game.player) && !game.doubled;
@@ -119,6 +119,6 @@ export function settle(game) {
   else if (dealer > 21 || player > dealer) outcome = 'win';
   else if (player === dealer) outcome = 'push';
   else outcome = 'lose';
-  const payout = { blackjack: Math.floor(game.bet * 2.5), win: Math.floor(game.bet * EVEN_MONEY_PAYOUT), push: game.bet, lose: 0 }[outcome];
+  const payout = { blackjack: Math.floor(game.bet * 2.5), win: Math.floor(game.bet * evenPayout), push: game.bet, lose: 0 }[outcome];
   return { outcome, payout, player, dealer };
 }

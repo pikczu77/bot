@@ -14,6 +14,7 @@ import { logger } from '../utils/logger.js';
 import { t } from '../i18n/index.js';
 import { cooldownMs, getEconomySettings, money, scaleEarnings } from './economySettings.js';
 import { withEconomyLock } from './economyUpgrades.js';
+import { earningsPercent } from './roleIncome.js';
 import { recordProgress } from './progress.js';
 
 export const CHALLENGE_MS = 60 * 60_000;
@@ -102,7 +103,7 @@ export async function noteChallengeMessage(message, now = Date.now()) {
   const settings = await getEconomySettings(guildId);
   const paid = await withEconomyLock(guildId, message.author.id, async () => {
     const userData = await getEconomyData(client, guildId, message.author.id);
-    const amount = scaleEarnings(settings, entry.reward, userData);
+    const amount = Math.floor(scaleEarnings(settings, entry.reward, userData) * earningsPercent(settings, message.member) / 100);
     userData.wallet = (Number(userData.wallet) || 0) + amount;
     recordProgress(userData, { challengeWon: 1 }, { settings, now });
     await setEconomyData(client, guildId, message.author.id, userData);

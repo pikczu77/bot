@@ -7,16 +7,17 @@ import { ActionRowBuilder, ModalBuilder, StringSelectMenuBuilder, TextInputBuild
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { guildStore, userError } from '../../utils/featureKit.js';
 import { logger } from '../../utils/logger.js';
-import { getEconomySettings, money } from '../economySettings.js';
+import { getEconomySettings, money, moneyPlain } from '../economySettings.js';
 import { spendMoney, withEconomyLock } from '../economyUpgrades.js';
 import { PURPLE, clubEmbed, inTime } from './look.js';
 import { endTempRoles, getTempRoles, saveTempRole, tempRoleOf } from './tempRoles.js';
 
 export const BUY_WORD = 'kupuję';
 const DAY = 86_400_000;
+const FOREVER = 8_640_000_000_000_000; // the last moment a Date can hold
 export const XP_ITEM_FACTOR = 1.5;
 export const SHOP = Object.freeze([
-  { id: 'kolor', name: 'Dostęp do własnego koloru nicku', days: 30, price: 10_000, stock: 50, text: 'Odblokowuje ustawianie własnego koloru nicku przez `/kolor` na 30 dni.' },
+  { id: 'kolor', name: 'Dostęp do własnego koloru nicku', days: 30, price: 10_000, stock: 100, text: 'Odblokowuje ustawianie własnego koloru nicku przez `/kolor` na 30 dni.' },
   { id: 'xp', name: 'Mnożnik XP x1.5', days: 3, price: 30_000, stock: 50, text: 'Zwiększa zdobywane XP o 50%.' },
   { id: 'business', name: 'Ranga Biznesmen', role: 'business', days: 7, price: 2_000, stock: 100, text: 'Dostęp do komendy `/autocollect`, która automatycznie odbiera dzienną nagrodę.' },
   { id: 'rich', name: 'Ranga Bogacz', role: 'rich', days: 14, price: 2_500, stock: 80, text: 'Zwiększony przychód z `/collect` o 20%.' },
@@ -36,17 +37,16 @@ export async function shopView(guild) {
   const items = onSale(settings, guild);
   return {
     embeds: [clubEmbed({
-      title: '🏪 SKLEP',
+      title: '🏛️ SKLEP',
       description: [
         'Wybierz przedmiot z listy. Po wyborze wpisz `Kupuję` w oknie potwierdzenia.',
         ...items.map((item, index) => `**${index + 1}.**\n**${item.name}** ${days(item)}\n*${item.text}*\nCena: **${money(guild.id, item.price)}**\nIlość: **${leftOf(data, item)} szt.**`),
-        '-# Narzędzia do zarabiania są w `/sklep`.',
       ].join('\n\n'),
       color: PURPLE,
       footer: 'Sklep Klubisia • Potwierdzenie zakupu przez modal',
     })],
     components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('sklepik:wybierz').setPlaceholder('Wybierz przedmiot').addOptions(items.map((item) => ({
-      label: `${item.name} ${days(item)}`, value: item.id, description: `${item.text.replace(/`/g, '').slice(0, 55)} • ${money(guild.id, item.price)} • ${leftOf(data, item)} szt.`.slice(0, 100),
+      label: `${item.name} ${days(item)}`, value: item.id, description: `${item.text.replace(/`/g, '').slice(0, 55)} • ${moneyPlain(guild.id, item.price)} • ${leftOf(data, item)} szt.`.slice(0, 100),
     }))))],
   };
 }
@@ -86,11 +86,13 @@ export async function buyItem({ client, guild, member, itemId, word, now = Date.
 
 /** /kolor: a role only for this member in the picked colour, right under the staff so the nick really shows it. */
 export async function setNickColor({ guild, member, hex, now = Date.now() }) {
-  const access = await tempRoleOf(guild.id, member.id, 'kolor', now);
-  if (!access) throw userError('Najpierw kup dostęp do własnego koloru nicku w `/shop`.');
+  const settings = await getEconomySettings(guild.id);
+  // Boosters, supporters and the highest levels have it for as long as they hold the rank (`perk`).
+  const perk = (settings.clubShop?.colorRoles ?? []).some((id) => member.roles.cache.has(id));
+  const access = await tempRoleOf(guild.id, member.id, 'kolor', now) ?? (perk ? { userId: member.id, item: 'kolor', until: FOREVER, perk: true } : null);
+  if (!access) throw userError('Najpierw kup dostęp do własnego koloru nicku w `/shop`. Boosterzy i Wspierający mają go za darmo.');
   const color = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim())?.[1];
   if (!color) throw userError('Podaj kolor w zapisie HEX, na przykład `#2ecc71`.');
-  const settings = await getEconomySettings(guild.id);
   const above = guild.roles.cache.get(settings.clubShop?.colorBelow);
   const own = access.own ? guild.roles.cache.get(access.roleId) : null;
   // Black means "no colour" for Discord, so the darkest possible one goes in.
@@ -98,15 +100,21 @@ export async function setNickColor({ guild, member, hex, now = Date.now() }) {
   const role = own ? await own.edit(look) : await guild.roles.create({ ...look, permissions: [], ...(above ? { position: Math.max(1, above.position) } : {}) });
   if (!member.roles.cache.has(role.id)) await member.roles.add(role, 'Własny kolor nicku');
   await saveTempRole(guild.id, { ...access, roleId: role.id, own: true });
-  return { role, until: access.until };
+  return { role, until: access.perk ? null : access.until };
 }
 
 /** Every minute: what has ended goes away and the piece is back on the shelf. */
 export async function runClubShop(client, now = Date.now()) {
   for (const guild of client.guilds.cache.values()) {
     try {
-      if (!(await getTempRoles(guild.id)).length) continue;
-      await endTempRoles(guild, { now, onEnd: (entry) => store.update(guild.id, (data) => { data.taken[entry.item] = Math.max(0, (Number(data.taken[entry.item]) || 0) - 1); }) });
+      const list = await getTempRoles(guild.id);
+      if (!list.length) continue;
+      const { clubShop } = await getEconomySettings(guild.id);
+      for (const entry of list.filter((one) => one.perk)) {
+        const holder = guild.members.cache.get(entry.userId);
+        if (!holder || !(clubShop?.colorRoles ?? []).some((id) => holder.roles.cache.has(id))) await saveTempRole(guild.id, { ...entry, until: 0 });
+      }
+      await endTempRoles(guild, { now, onEnd: async (entry) => !entry.perk && store.update(guild.id, (data) => { data.taken[entry.item] = Math.max(0, (Number(data.taken[entry.item]) || 0) - 1); }) });
     } catch (error) {
       logger.warn(`Club shop of guild ${guild.id}: ${error.message}`);
     }

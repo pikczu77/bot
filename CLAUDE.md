@@ -140,6 +140,11 @@ change you make, so the next session knows what was done and why.
 - `/bot przebuduj` and `/bot cofnij` (since 2026-12-29, server owner and bot owners only): `src/commands/Core/modules/przebuduj.js`, custom ids `przebudowa:*`
   (`interactions/buttons/core/rebuild.js`, `interactions/modals/core/rebuild.js`). Engine `src/services/serverRebuild.js`; what the server looks like
   (channels, roles, permissions, texts, prices) is data in `src/config/serverBlueprint.js`, Polish only.
+  Newer plan on a server that was already rebuilt: `src/services/serverUpdate.js` (`runUpdate`, `listLeftovers`, `cleanUp`), started from the API
+  (`GET`/`POST /guilds/:id/rebuild`, body `{ action: 'update' | 'cleanup', confirm: <guild id> }`) or, for the clean-up, from `/bot sprzataj`.
+- **Club economy** (`settings.workCode` on): the commands of the old economy are off (`src/config/commands/clubEconomy.js`), coin picture `services/club/coin.js`.
+- **Announcements by the bot**: `src/services/announcer.js`, panel module `announcements`. **Who leaves and comes back** gets roles and nick back:
+  `src/services/memberMemory.js` (staff roles never by themselves; a note goes to the staff chat).
 - `buildPlan` changes nothing. Channels are matched by folded name (`aliases`), then by the job a module gives them (`readBindings`), so their history stays.
   Nothing with messages is deleted: unknown channels go to the hidden `📦 ARCHIWUM`. `KEEP_CATEGORIES` (Club SMP, tickets) and `keepSet` (whitelist, console,
   counting, temporary rooms, event ranks) are never touched. Flags `e` economy, `l` levels, `r` old roles, `a` archive.
@@ -1022,3 +1027,15 @@ change you make, so the next session knows what was done and why.
   - Kept against the film: casino pays x1.7 (owner, 2026-10-26); no place on Club SMP in the shop (a private server of creators); no AI answers (needs a paid key).
   - By hand, bots cannot: Server Guide, the YouTube requirement of a role, server tag. The rebuild posts this list on the staff chat.
   - Address of the bot changed with the new host; the site's `PIKCZU_BOT_API` was updated and pikczu.pl/bot works again.
+- **2026-12-29, round 3** (owner, after seeing the rebuilt server: "Usuń mi stare kanały", "Bot ma rolę najwyżej jak się tylko da ... zrób wszystko", "Zamiast monet niech będą klub
+  coinsy", "mamy jakieś paczki i to wywalić w ogóle", "co daje boost serwera, zrobić tak samo jak miał Zeftis", "Kanały też są nieposortowane", "Kogo oglądasz ... wywalone").
+  - **Economy**: packs, bank, robbing, missions, badges, fishing, seasonal money and the other old commands are not registered any more (`RETIRED_COMMANDS`; the files stay, tests load them).
+    Coin = "klub coins" with three Polish forms and the owner's picture as an application emoji. Even bets pay x2 in the club economy (x1.7 stays for the old one).
+  - **Boosters and supporters**: 1.3x to 2x pay and XP, 400 to 2000 a day, own nick and colour, the supporters' chat. Texts follow the film. `ChangeNickname` is off for @everyone.
+  - **Roles**: one shared "💚 Pikczu Club" for the three of the club. The role order failed live with "Missing Permissions" because Discord compares raw position numbers and many new roles
+    shared one number: `orderRoles` now moves one role first, which makes Discord number them again, and says in words when there is still no room under the bot.
+  - **Channels**: `runUpdate` sorts everything, makes only what is missing and remembers what the owner deleted (`gone` in the store), so it never comes back. "wyróżnione" (only the club
+    writes) took over the old fan art channel, "fanart" is new and open. Club SMP is no longer kept.
+  - **Clean-up**: only things outside the plan can be deleted; the last 1000 messages of each channel are written to `data/przebudowa/` first, and a channel whose copy failed stays.
+  - **Fixed**: the welcome title and colour were sent under wrong names; the join questions carry ids now and fall back to plainer shapes; errors from Discord name the field.
+  - Films ping @everyone (`feed.roleId === guild.id`); the film ping role and "Kogo oglądasz" are gone. Panel: module "Ogłoszenia bota" (pikczu.pl/bot).

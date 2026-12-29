@@ -16,6 +16,6 @@ export default {
         const deferred = await InteractionHelper.safeDefer(interaction);
         if (!deferred) return;
         const { role, until } = await setNickColor({ guild: interaction.guild, member: interaction.member, hex: interaction.options.getString('hex') });
-        await InteractionHelper.safeEditReply(interaction, { embeds: [clubEmbed({ title: '🎨 Kolor ustawiony', description: `Twój nowy kolor: ${role}. Działa do ${inTime(until)}.`, color: role.hexColor && role.hexColor !== '#000000' ? role.hexColor : undefined })], allowedMentions: { parse: [] } });
+        await InteractionHelper.safeEditReply(interaction, { embeds: [clubEmbed({ title: '🎨 Kolor ustawiony', description: `Twój nowy kolor: ${role}. ${until ? `Działa do ${inTime(until)}.` : 'Masz go, dopóki masz rangę.'}`, color: role.hexColor && role.hexColor !== '#000000' ? role.hexColor : undefined })], allowedMentions: { parse: [] } });
     }, { command: 'kolor' }),
 };

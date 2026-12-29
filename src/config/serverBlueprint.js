@@ -17,15 +17,17 @@ const { GuildText, GuildAnnouncement, GuildForum, GuildVoice } = ChannelType;
 /** What every member can do anywhere. Pictures, links and polls come with a level (see LEVEL_ROLES). */
 export const EVERYONE_PERMISSIONS = Object.freeze([
   'ViewChannel', 'ReadMessageHistory', 'SendMessages', 'SendMessagesInThreads', 'AddReactions', 'UseExternalEmojis',
-  'UseExternalStickers', 'UseApplicationCommands', 'ChangeNickname', 'CreateInstantInvite', 'Connect', 'Speak', 'Stream', 'UseVAD',
+  'UseExternalStickers', 'UseApplicationCommands', 'CreateInstantInvite', 'Connect', 'Speak', 'Stream', 'UseVAD',
 ]);
 
-const HELPER = ['ModerateMembers', 'ManageMessages', 'ManageThreads', 'AttachFiles', 'EmbedLinks'];
+const HELPER = ['ModerateMembers', 'ManageMessages', 'ManageThreads', 'AttachFiles', 'EmbedLinks', 'ChangeNickname'];
 const MODERATOR = [...HELPER, 'KickMembers', 'BanMembers', 'ManageNicknames', 'ViewAuditLog', 'MoveMembers', 'MuteMembers', 'DeafenMembers'];
 // No Administrator on purpose: a stolen admin account cannot delete the server or hand out roles above its own.
 const ADMIN = [...MODERATOR, 'ManageChannels', 'ManageRoles', 'ManageEvents', 'ManageWebhooks', 'ManageGuildExpressions', 'MentionEveryone'];
 const PICTURES = ['AttachFiles'];
 const LINKS = ['AttachFiles', 'EmbedLinks', 'SendPolls'];
+// Changing the own nick is a perk (like on Zeftis' server in the film), so @everyone does not have it.
+export const VIP = Object.freeze([...LINKS, 'ChangeNickname']);
 
 // ---------- roles, from the top of the list down ----------
 
@@ -44,16 +46,21 @@ export const LEVEL_ROLES = Object.freeze([
   { level: 1, title: 'Zielony', color: '#c8e6a0', income: 15 },
 ]);
 
-/** The three people of the club: each has a rank, an own channel, an own voice room and a ping. */
+/** The three people of the club. They share one rank, "Pikczu Club" (owner, 2026-12-29); each has a zone and a voice room. */
+export const CLUB_KEY = 'club';
 export const CREATORS = Object.freeze([
-  { key: 'owner', id: 'pikczu', name: 'Pikczu', emoji: '👑', color: '#2ecc40', aliases: ['pikczu club', 'pikczu'], topic: 'Strefa Pikcza: filmy, kulisy i to, co wpadnie do głowy 👑' },
-  { key: 'wolfio', id: 'wolfio', name: 'Wolfio', emoji: '🐺', color: '#8ea2b8', aliases: ['wolfio'], topic: 'Strefa Wolfia: filmy, kulisy i to, co wpadnie do głowy 🐺' },
-  { key: 'oski', id: 'oski', name: 'Oski', emoji: '⚡', color: '#ffd23f', aliases: ['oski'], topic: 'Strefa Oskiego: filmy, kulisy i to, co wpadnie do głowy ⚡' },
+  { id: 'pikczu', name: 'Pikczu', emoji: '👑', topic: 'Strefa Pikcza: filmy, kulisy i to, co wpadnie do głowy 👑' },
+  { id: 'wolfio', name: 'Wolfio', emoji: '🐺', topic: 'Strefa Wolfia: filmy, kulisy i to, co wpadnie do głowy 🐺' },
+  { id: 'oski', name: 'Oski', emoji: '⚡', topic: 'Strefa Oskiego: filmy, kulisy i to, co wpadnie do głowy ⚡' },
 ]);
-export const CREATOR_KEYS = CREATORS.map((creator) => creator.key);
+/** Ranks the plan leaves alone when they stand above the bot. */
+export const CREATOR_KEYS = ['owner', CLUB_KEY];
+/** Pieces an earlier version of this plan made and this one drops. */
+export const RETIRED_ROLE_KEYS = ['wolfio', 'oski', 'pingFilms', 'ping_owner', 'ping_wolfio', 'ping_oski'];
 
 export const ROLES = Object.freeze([
-  ...CREATORS.map((creator) => ({ key: creator.key, name: `${creator.emoji} ${creator.name}`, aliases: creator.aliases, color: creator.color, hoist: true, permissions: LINKS })),
+  { key: 'owner', name: '👑 Pikczu', aliases: ['pikczu'], color: '#2ecc40', hoist: true, permissions: VIP, optional: true },
+  { key: 'club', name: '💚 Pikczu Club', aliases: ['pikczu club'], color: '#27d34f', hoist: true, permissions: VIP },
   { key: 'admin', name: '🛡️ Admin', aliases: ['admin', 'administrator', 'administracja'], color: '#ff4d4d', hoist: true, permissions: ADMIN, staff: true },
   { key: 'moderator', name: '⚔️ Moderator', aliases: ['moderator', 'mod', 'moderacja'], color: '#3fa7ff', hoist: true, permissions: MODERATOR, staff: true },
   { key: 'helper', name: '🤝 Helper', aliases: ['helper', 'pomocnik', 'support'], color: '#35d0ba', hoist: true, permissions: HELPER, staff: true },
@@ -70,7 +77,7 @@ export const ROLES = Object.freeze([
   { key: 'richest', name: '🤑 Najbogatszy', aliases: ['najbogatszy'], color: '#7ee787', hoist: true, permissions: LINKS },
   ...LEVEL_ROLES.map((entry) => ({
     key: `level${entry.level}`, name: `LVL ${entry.level} · ${entry.title}`, level: entry.level, aliases: [], color: entry.color, hoist: true,
-    permissions: entry.level >= 10 ? LINKS : entry.level >= 5 ? PICTURES : [], income: entry.income,
+    permissions: entry.level >= 75 ? VIP : entry.level >= 10 ? LINKS : entry.level >= 5 ? PICTURES : [], income: entry.income,
   })),
   { key: 'og', name: '🍏 OG', aliases: ['og'], color: '#f5c542', permissions: PICTURES, income: 60, bonus: 10 },
   { key: 'rich', name: '💰 Bogacz', aliases: ['bogacz'], color: '#f0e06a', permissions: [], bonus: 20, shop: true },
@@ -84,29 +91,33 @@ export const ROLES = Object.freeze([
   { key: 'teen', name: '14-17', aliases: ['14 17'], permissions: [] },
   { key: 'adult', name: '18+', aliases: ['18'], permissions: [] },
   { key: 'pingNews', name: 'Ping Ogłoszenia', aliases: ['ping ogloszenia', 'powiadomienia ogloszenia'], permissions: [] },
-  { key: 'pingFilms', name: 'Ping Filmy', aliases: ['ping filmy', 'ping film'], permissions: [] },
   { key: 'pingPolls', name: 'Ping Ankiety', aliases: ['ping ankiety'], permissions: [] },
   { key: 'pingStuff', name: 'Ping Materiały', aliases: ['ping materialy'], permissions: [] },
   { key: 'pingGiveaway', name: 'Ping Giveaway', aliases: ['ping giveaway'], permissions: [] },
   { key: 'pingGames', name: 'Ping GameNights', aliases: ['ping gamenights', 'ping gamenight'], permissions: [] },
   { key: 'pingEvents', name: 'Ping Eventy', aliases: ['ping eventy', 'dodatkowy ping'], permissions: [] },
   { key: 'pingDead', name: 'Ping Dead Chat', aliases: ['ping dead chat', 'dead chat', 'deadchat', 'martwy czat'], permissions: [] },
-  { key: 'ping_owner', name: 'Ping Pikczu', aliases: ['ping pikczu'], permissions: [] },
-  { key: 'ping_wolfio', name: 'Ping Wolfio', aliases: ['ping wolfio'], permissions: [] },
-  { key: 'ping_oski', name: 'Ping Oski', aliases: ['ping oski'], permissions: [] },
   { key: 'gameMinecraft', name: '⛏️ Minecraft', aliases: ['minecraft'], permissions: [] },
   { key: 'gameRoblox', name: '🧱 Roblox', aliases: ['roblox'], permissions: [] },
   { key: 'gameFortnite', name: '🔫 Fortnite', aliases: ['fortnite'], permissions: [] },
   { key: 'gameOther', name: '🎮 Inne gry', aliases: ['inne gry', 'gry'], permissions: [] },
 ]);
 
-export const BOOSTER_INCOME = 500;
-/** Paying members of the YouTube channel (a role Discord manages). */
-export const SUPPORTER_INCOME = 600;
+// Boosters and supporters: the perks of Zeftis' server in the film (owner, 2026-12-29: "co daje boost serwera, zrobić tak samo jak
+// miał Zeftis"). `percent` = pay for work and challenges and XP (130 = 1.3x). Supporter ranks from the lowest to the highest.
+export const BOOSTER = Object.freeze({ name: '🔮 Booster', color: '#ff4fd8', income: 400, percent: 130 });
+export const SUPPORTER_TIERS = Object.freeze([
+  { income: 400, percent: 130 }, { income: 600, percent: 140 }, { income: 900, percent: 150 }, { income: 1200, percent: 165 }, { income: 1600, percent: 180 }, { income: 2000, percent: 200 },
+]);
+/** Levels from this one get more XP and, from COLOR_LEVEL, their own nick and nick colour. */
+export const XP_LEVEL = 50;
+export const XP_LEVEL_PERCENT = 120;
+export const COLOR_LEVEL = 75;
 export const STAFF_KEYS = ROLES.filter((role) => role.staff).map((role) => role.key);
 
-/** The coin of the server and the pay of /work, like on the film. */
-export const CURRENCY = Object.freeze({ symbol: 'monet 🪙', position: 'right', separator: ' ' });
+/** The coin of the server (owner, 2026-12-29: "Zamiast monet niech będą klub coinsy"); its picture: services/club/coin.js. */
+export const COIN_FORMS = Object.freeze(['klub coins', 'klub coinsy', 'klub coinsów']);
+export const currencyOf = (coin) => ({ symbol: `${COIN_FORMS[2]} ${coin}`, position: 'right', separator: ' ' });
 export const WORK = Object.freeze({ min: 70, max: 300, cooldownMinutes: 60 });
 
 // ---------- channels ----------
@@ -114,7 +125,7 @@ export const WORK = Object.freeze({ min: 70, max: 300, cooldownMinutes: 60 });
 //         talk  = everyone writes (pictures from level 5, links from level 10)
 //         open  = like talk, and everyone may add pictures and links
 //         events = like read, and the GameNight hosts write and ping there
-//         zone:<role>, room:<role> = a channel to write / a voice room only for that person; everyone sees it
+//         zone:<role>, room:<role> = a channel to write / a voice room only for that rank; everyone sees it
 //         trap = closed for everyone until the owner opens it (services/club/trap.js)
 //         staff = only the staff sees it, admin = only admins
 //         keep  = permissions stay as they are (channels a bot module opens and closes)
@@ -142,13 +153,12 @@ export const CATEGORIES = Object.freeze([
       { key: 'giveaway', name: '🎉│giveaway', type: GuildText, aliases: ['giveaway', 'giveaways', 'konkursy'], access: 'read', topic: 'Darmowe konkursy 🎉' },
       { key: 'perks', name: '🎁│bonusy', type: GuildText, aliases: ['bonusy', 'nagrody'], access: 'read', topic: 'Co dostajesz za poziomy, OG i boosty 🎁' },
       { key: 'roles', name: '📌│role', type: GuildText, aliases: ['role', 'rangi', 'wybierz role'], access: 'read', topic: 'Wybierz pingi i swoje gry 📌' },
-      { key: 'smp', name: '🍏│clubsmp', type: GuildText, aliases: ['clubsmp', 'club smp'], access: 'read', optional: true },
       { key: 'boosts', name: '💎│boosty', type: GuildText, aliases: ['boosty', 'boost'], access: 'read', topic: 'Wzmocnienia serwera 💎' },
     ],
   },
   {
     key: 'creators', name: '👑 NASZA TRÓJKA', aliases: ['nasza trojka', 'tworcy'],
-    channels: CREATORS.map((creator) => ({ key: creator.id, name: `${creator.emoji}│${creator.id}`, type: GuildAnnouncement, aliases: [creator.id], access: `zone:${creator.key}`, topic: creator.topic })),
+    channels: CREATORS.map((creator) => ({ key: creator.id, name: `${creator.emoji}│${creator.id}`, type: GuildAnnouncement, aliases: [creator.id], access: `zone:${CLUB_KEY}`, topic: creator.topic })),
   },
   {
     key: 'help', name: '❓ POMOC', aliases: ['pomoc'],
@@ -166,8 +176,9 @@ export const CATEGORIES = Object.freeze([
       { key: 'night', name: '😡│nocny-chat', type: GuildText, aliases: ['nocny chat', 'wulgarny chat', 'nocny czat'], access: 'keep' },
       { key: 'media', name: '📺│media', type: GuildText, aliases: ['media', 'memy', 'zdjecia'], access: 'open', slowmode: 5, topic: 'Memy, screeny i klipy 📺' },
       { key: 'gifs', name: '🖼️│gify', type: GuildText, aliases: ['gify', 'gif'], access: 'open', topic: 'Archiwum GIF-ów! Aby dodać swojego, po prostu wyślij go na ten kanał.' },
-      { key: 'arts', name: '🎨│arty', type: GuildText, aliases: ['arty', 'wasze prace'], access: 'open', slowmode: 5, topic: 'Twoje rysunki i projekty 🎨' },
-      { key: 'fanart', name: '💌│fanart', type: GuildText, aliases: ['fanart', 'fanarty'], access: 'open', topic: 'Fanarty dla Pikcza. Komentarze w wątku pod pracą 💌' },
+      { key: 'arts', name: '🎨│arty', type: GuildText, aliases: ['arty', 'wasze prace'], access: 'open', slowmode: 5, topic: 'Twoje rysunki i projekty. Wrzuca każdy 🎨' },
+      { key: 'fanart', name: '💌│fanart', type: GuildText, aliases: ['fanart', 'fanarty'], access: 'open', topic: 'Twoje fanarty. Wrzuca każdy, komentarze w wątku pod pracą 💌' },
+      { key: 'featured', name: '🏆│wyróżnione', type: GuildText, aliases: ['wyroznione*'], access: `zone:${CLUB_KEY}`, topic: 'Najlepsze prace, które wybieramy my: Pikczu, Wolfio i Oski 🏆' },
       { key: 'funny', name: '😆│głupie-pomysły', type: GuildText, aliases: ['glupie po*'], access: 'talk', slowmode: 5, keepName: true, optional: true },
       { key: 'forum', name: '🗣️│forum', type: GuildForum, aliases: ['forum'], access: 'talk', topic: 'Własne tematy na dłużej. Jeden temat = jeden post, dodaj chociaż jeden tag.', tags: ['💡 Pomysł', '❓ Pytanie', '⛏️ Minecraft', '🎮 Gry', '🏆 Osiągnięcie', '🌍 Ogólne'] },
       { key: 'filmIdeas', name: '🎥│pomysły-na-filmy', type: GuildForum, aliases: ['pomysly na filmy', 'propozycje film*', 'propozycje na film*', 'pomysly*'], access: 'talk', topic: 'Co mamy nagrać? Napisz pomysł i oznacz, dla kogo.', tags: ['👑 Pikczu', '🐺 Wolfio', '⚡ Oski', '👥 Razem', '✅ Nagrane'] },
@@ -182,7 +193,7 @@ export const CATEGORIES = Object.freeze([
     channels: [
       { key: 'guide', name: '📖│poradnik', type: GuildText, aliases: ['ekonomia info', 'poradnik', 'ekonomia poradnik'], access: 'read', topic: 'Jak zarabiać: wybierz temat z listy 📖' },
       { key: 'economy', name: '💰│ekonomia', type: GuildText, aliases: ['ekonomia', 'zarabianie'], access: 'talk', topic: '/work · /collect · /saldo · /topka · /lotto · /shop · /crypto 💰' },
-      { key: 'commands', name: '⚙️│komendy', type: GuildText, aliases: ['komendy', 'bot', 'boty'], access: 'talk', topic: 'Reszta komend: /profil, /aktywni, /wordle, /quiz ⚙️' },
+      { key: 'commands', name: '⚙️│komendy', type: GuildText, aliases: ['komendy', 'bot', 'boty'], access: 'talk', topic: 'Reszta komend: /poziom, /aktywni, /wordle, /quiz ⚙️' },
       { key: 'levels', name: '📈│poziomy', type: GuildText, aliases: ['poziomy', 'level', 'levele', 'lvl'], access: 'read', topic: 'Kto wbił poziom 📈' },
     ],
   },
@@ -191,7 +202,7 @@ export const CATEGORIES = Object.freeze([
     channels: [
       { key: 'voicePanel', name: '🎛️│ustawienia-vc', type: GuildText, aliases: ['ustawienia vc', 'ustawienia', 'tempvoice', 'interfejs'], access: 'read', topic: 'Przyciski do Twojego kanału głosowego 🎛️' },
       { key: 'voiceNew', name: '➕ Stwórz kanał', type: GuildVoice, aliases: ['stworz kanal', 'stworz*', 'join to create', 'dolacz aby*'], access: 'voice' },
-      ...CREATORS.map((creator) => ({ key: `room_${creator.key}`, name: `${creator.emoji} ${creator.name}`, type: GuildVoice, aliases: [creator.id], access: `room:${creator.key}` })),
+      ...CREATORS.map((creator) => ({ key: `room_${creator.id}`, name: `${creator.emoji} ${creator.name}`, type: GuildVoice, aliases: [creator.id], access: `room:${CLUB_KEY}` })),
       { key: 'voice1', name: '🎧 Pogaduchy', type: GuildVoice, aliases: ['pogaduchy', 'publiczny', 'ogolny', 'general', 'gadanie'], access: 'voice' },
       { key: 'voiceGames', name: '🌙 GameNights', type: GuildVoice, aliases: ['gamenight', 'gamenights'], access: 'room:host' },
       { key: 'voiceAfk', name: '😴 AFK', type: GuildVoice, aliases: ['afk'], access: 'voice' },
@@ -212,8 +223,8 @@ export const COUNTER_NAME = '👥 Licznik osób: {count}';
 
 export const CHANNELS = CATEGORIES.flatMap((category) => category.channels.map((channel) => ({ ...channel, category: category.key })));
 
-/** Categories nobody touches: the private Minecraft server of the creators and the open tickets. */
-export const KEEP_CATEGORIES = Object.freeze(['club smp*', 'clubsmp*', 'tickety', 'tickets', 'zamkniete tickety', 'modmail']);
+/** Categories nobody touches: the zone of the supporters and the open tickets. (Club SMP stood here until the owner let it go on 2026-12-29.) */
+export const KEEP_CATEGORIES = Object.freeze(['wspierajacy*', 'tickety', 'tickets', 'zamkniete tickety', 'modmail']);
 export const TICKET_CATEGORY = Object.freeze({ name: '🎫 TICKETY', aliases: ['tickety', 'tickets'] });
 export const ARCHIVE_CATEGORY = '📦 ARCHIWUM';
 
@@ -226,15 +237,9 @@ export const ROLE_PANELS = Object.freeze([
     color: '#2ecc71',
     buttons: [
       { role: 'pingNews', emoji: '📣', label: 'Ogłoszenia' }, { role: 'pingPolls', emoji: '📊', label: 'Ankiety' }, { role: 'pingStuff', emoji: '📁', label: 'Materiały' },
-      { role: 'pingGiveaway', emoji: '💵', label: 'Giveaway' }, { role: 'pingGames', emoji: '🌙', label: 'GameNights' }, { role: 'pingFilms', emoji: '🎬', label: 'Filmy' },
+      { role: 'pingGiveaway', emoji: '💵', label: 'Giveaway' }, { role: 'pingGames', emoji: '🌙', label: 'GameNights' },
       { role: 'pingEvents', emoji: '⭐', label: 'Eventy' }, { role: 'pingDead', emoji: '💀', label: 'Dead Chat' },
     ],
-  },
-  {
-    title: '👑 Kogo oglądasz?',
-    description: 'Dostaniesz ping, gdy ta osoba wrzuci coś w swojej strefie.',
-    color: '#ffd23f',
-    buttons: CREATORS.map((creator) => ({ role: `ping_${creator.key}`, emoji: creator.emoji, label: creator.name })),
   },
   {
     title: '🎮 W co grasz?',
@@ -248,13 +253,13 @@ export const ROLE_PANELS = Object.freeze([
 ]);
 
 // ---------- what a new member sees after "Dołącz" ----------
-// The three questions, their order and what is required are the ones from the owner's film ("1 do 1", 2026-12-29); the last two are ours.
+// The three questions, their order and what is required are the ones from the owner's film ("1 do 1", 2026-12-29); the last one is ours.
 // Age stays optional and sex has "Nie chcę podawać", as on the film: both answers are roles other people can see.
 
 export const ONBOARDING = Object.freeze({
   // Discord asks for at least seven channels everyone sees, five of them open for writing.
   channels: ['welcome', 'rules', 'news', 'pikczu', 'wolfio', 'oski', 'polls', 'stuff', 'films', 'events', 'gamenights', 'giveaway', 'perks', 'roles', 'boosts', 'tickets', 'faq',
-    'chat', 'klubis', 'media', 'gifs', 'arts', 'fanart', 'economy', 'commands', 'guide', 'levels', 'forum', 'ideas', 'filmIdeas', 'team', 'minecraft', 'wrapped'],
+    'chat', 'klubis', 'media', 'gifs', 'arts', 'fanart', 'featured', 'economy', 'commands', 'guide', 'levels', 'forum', 'ideas', 'filmIdeas', 'team', 'minecraft', 'wrapped'],
   questions: [
     {
       title: '👦 Ile masz lat?', single: true, required: false,
@@ -275,10 +280,8 @@ export const ONBOARDING = Object.freeze({
         { title: 'Materiały', description: 'Nowe materiały używane w filmach', emoji: '📁', role: 'pingStuff' },
         { title: 'Giveaway', description: 'Konkursy i rozdania', emoji: '💵', role: 'pingGiveaway' },
         { title: 'GameNights', description: 'Wieczorne gry społeczności', emoji: '🌙', role: 'pingGames' },
-        { title: 'Filmy', description: 'Nowy film, short albo stream', emoji: '🎬', role: 'pingFilms' },
       ],
     },
-    { title: '👑 Kogo oglądasz?', single: false, required: false, options: CREATORS.map((creator) => ({ title: creator.name, description: `Ping, gdy ${creator.name} coś wrzuci`, emoji: creator.emoji, role: `ping_${creator.key}` })) },
     {
       title: '🎮 W co grasz?', single: false, required: false,
       options: [
@@ -313,47 +316,102 @@ export const TICKET_PANEL = Object.freeze({
 export const FAQ = Object.freeze([
   { title: 'Co to faq ❓', text: 'FAQ to skrót od „Frequently Asked Questions”, czyli „Często Zadawane Pytania”. Zanim zapytasz na czacie albo otworzysz ticket, zajrzyj tutaj.' },
   { title: 'Dlaczego nie widzę niektórych kanałów ❓', text: 'Kliknij nazwę serwera i zaznacz **Pokaż wszystkie kanały**. Możesz też wejść w **Kanały i role** na górze listy i sam wybrać, co widzisz.' },
-  { title: 'Jak wysyłać zdjęcia na czacie ❓', text: 'Zdjęcia na {chat} odblokowuje **5 poziom**, a GIF-y i linki **10 poziom**. Ranga **OG** wysyła zdjęcia od razu.\n\nNa {media}, {gifs}, {arts} i {fanart} wysyła każdy, bez poziomu.' },
+  { title: 'Jak wysyłać zdjęcia na czacie ❓', text: 'Zdjęcia na {chat} odblokowuje **5 poziom**, a GIF-y i linki **10 poziom**. Ranga **OG** wysyła zdjęcia od razu.\n\nNa {media}, {gifs}, {arts} i {fanart} wysyła każdy, bez poziomu. Najlepsze prace trafiają na {featured}, a wybieramy je my.' },
   { title: 'Jak działają tutaj role ❓', text: 'Role za poziomy wbijasz pisaniem i rozmową na głosowych. Pingi i gry wybierasz na {roles}. Wszystkie bonusy są na {perks}.' },
   { title: 'Co daje ranga OG ❓', text: '**OG** ma każdy, kto był na serwerze przed wielką przebudową. Już jej nie rozdajemy.\n\n• zdjęcia na czacie od razu\n• +10% do każdego `/collect`\n• 10% więcej XP' },
   { title: 'Jak zarabiać monety ❓', text: 'Wszystko robisz na {economy}.\n\n• `/work`: przepisz kod, dostań wypłatę\n• `/collect`: raz dziennie dochód z Twojej rangi\n• `/wyzwanie`: zadanie na godzinę\n• `/lotto`: losowanie codziennie o 18:00\n• `/shop`: rangi i dodatki na czas\n\nPełny poradnik: {guide}' },
   { title: 'Kim są Aktywni Tygodnia ❓', text: 'W każdy poniedziałek o 18:00 nagradzamy trzy najaktywniejsze osoby: ranga, monety i XP x2. Swoje miejsce sprawdzisz przez `/aktywni`. Spam się nie liczy.' },
-  { title: 'Kiedy nowy film ❓', text: 'Każdy film pojawia się na {films}. Weź rolę **Ping Filmy** na {roles}, a dostaniesz ping. Co robi nasza trójka, sprawdzisz na {pikczu}, {wolfio} i {oski}.' },
+  { title: 'Kiedy nowy film ❓', text: 'Każdy film pojawia się od razu na {films}, z pingiem dla wszystkich. Co robi nasza trójka, sprawdzisz na {pikczu}, {wolfio} i {oski}.' },
   { title: 'Jak mogę być w ekipie ❓', text: 'Rekrutacje ogłaszamy na {news}. Aktywne osoby mają dużo większe szanse. O rangę nie prosimy na czacie ani w ticketach.' },
   { title: 'Co zrobić, jeśli widzę błąd albo ktoś łamie zasady ❓', text: 'Otwórz ticket na {tickets} i dodaj screena. Nie kłóć się z tą osobą na czacie.' },
 ]);
 
-/** The #bonusy message: one embed per block. `money` formats an amount in the server's currency. */
-export function perksEmbeds(money) {
-  const perks = { 5: ['Możliwość wysyłania **zdjęć** na czacie'], 10: ['Możliwość wysyłania **GIF-ów i linków**', 'Możliwość robienia **ankiet**'] };
+const list = (lines) => lines.filter(Boolean).map((line) => `• ${line}`).join('\n');
+
+/** What a boost gives: on #bonusy and #boosty, in the words of the film. `zone` = mention of the supporters' chat or null. */
+export const boosterPerks = (money, zone = null) => ({
+  title: '🔮 Bonusy za bycie Boosterem',
+  description: list([
+    'Priorytetowa kolejka w eventach dla widzów', 'Możliwość zmiany nicku', 'Możliwość zmiany koloru nicku (`/kolor`)',
+    zone ? `Dostęp do specjalnej strefy dla Wspierających i Boosterów: ${zone}` : null,
+    `Większe zarobki na ekonomii (${BOOSTER.percent / 100}x)`, `Możliwość odbierania od ${money(BOOSTER.income)} dziennie`, `Więcej XP za pisanie oraz rozmawianie (${BOOSTER.percent / 100}x)`,
+  ]),
+  color: '#ff00c8',
+});
+
+/** The #bonusy messages, one embed per block, in the order and words of the film. */
+export function perksEmbeds(money, zone = null) {
+  const low = SUPPORTER_TIERS[0];
+  const top = SUPPORTER_TIERS.at(-1);
+  const range = `od ${low.percent / 100}x do ${top.percent / 100}x, w zależności od poziomu`;
+  const perks = {
+    5: ['Możliwość wysyłania zdjęć na chacie'], 10: ['Możliwość wysyłania gifów i linków', 'Możliwość robienia ankiet'],
+    [XP_LEVEL]: [`Więcej XP za pisanie oraz rozmawianie (${XP_LEVEL_PERCENT / 100}x)`], [COLOR_LEVEL]: ['Możliwość zmiany nicku i koloru'],
+  };
   return [
     {
-      title: '🐸 Bonusy za poziomy',
-      description: [...LEVEL_ROLES].reverse().map((entry) => [`**LVL ${entry.level} · ${entry.title}**`, ...(perks[entry.level] ?? []).map((line) => `• ${line}`), `• ${money(entry.income)} dziennie z \`/collect\``].join('\n')).join('\n'),
-      color: '#2ecc71',
+      title: '💎 Bonusy za bycie Wspierającym',
+      description: list([
+        'Priorytetowa kolejka w eventach dla widzów', 'Możliwość zmiany nicku', 'Możliwość zmiany koloru nicku (`/kolor`)',
+        zone ? `Dostęp do specjalnej strefy dla Wspierających i Boosterów: ${zone}` : null,
+        `Większe zarobki na ekonomii (${range})`, `Więcej XP za pisanie oraz rozmawianie (${range})`,
+        `Możliwość odbierania od ${money(low.income)} do ${money(top.income)} dziennie (w zależności od poziomu)`,
+      ]),
+      color: '#3498ff',
+    },
+    boosterPerks(money, zone),
+    {
+      title: '🔰 Bonusy za poziomy',
+      description: [...LEVEL_ROLES].reverse().map((entry) => `**Level ${entry.level}+** · ${entry.title}\n${list([...(perks[entry.level] ?? []), `${money(entry.income)} dziennie`])}`).join('\n'),
+      color: '#2ee6d6',
     },
     {
-      title: '⭐ Bonusy za bycie Wspierającym',
-      description: [`• ${money(SUPPORTER_INCOME)} dziennie z \`/collect\``, '• GIF-y, linki i zdjęcia od razu', '• Osobna ranga na liście'].join('\n'),
-      color: '#9be564',
-    },
-    {
-      title: '🔮 Bonusy za bycie Boosterem',
-      description: [`• ${money(BOOSTER_INCOME)} dziennie z \`/collect\``, '• GIF-y, linki i zdjęcia od razu', '• Reszta nagród na {boosts}'].join('\n'),
-      color: '#f47fff',
-    },
-    {
-      title: '🍏 OG',
-      description: ['Dla wszystkich, którzy byli tu przed wielką przebudową. Tej rangi nie da się już zdobyć.', '• Zdjęcia na czacie od razu', '• +10% do każdego `/collect`', '• 10% więcej XP'].join('\n'),
+      title: '🍏 Bonusy za OG',
+      description: list(['Ranga dla wszystkich, którzy byli tu przed przebudową. Nie da się jej już zdobyć', 'Możliwość wysyłania zdjęć na chacie od razu', '+10% do każdego `/collect`', 'Więcej XP za pisanie oraz rozmawianie (1.1x)']),
       color: '#f5c542',
-    },
-    {
-      title: '🔥 Rangi, które można zdobyć',
-      description: ['**🔥 Aktywny Tygodnia**: trzy najaktywniejsze osoby, wyniki w poniedziałek o 18:00 na {events}', '**🤑 Najbogatszy**: osoba z największą gotówką w `/topka`, zmienia się codziennie', '**💰 Bogacz, 🧠 Doradca, 💼 Biznesmen**: na czas, do kupienia w `/shop`', '**🏆 Zwycięzca Eventu**: za wygrany event'].join('\n'),
-      color: '#ff7a1a',
     },
   ];
 }
+
+/** #poradnik: how to earn, like the guide on the film. */
+export const GUIDE_EMBEDS = Object.freeze([
+  {
+    title: '💰 Zarabianie', color: '#2ecc71',
+    description: [
+      '**/work**\nPracujesz: przepisz kod i dostań wypłatę.', '**/collect**\nDochód pasywny. Raz dziennie odbierasz monety za swoją najlepszą rangę.', '**/wyzwanie**\nZadanie na godzinę, na przykład 25 wiadomości.',
+      '**/shop**\nSklep: rangi na czas, własny kolor nicku i mnożnik XP.', '**/pay**\nPrzelew: możesz przelać komuś klub coinsy. Podatek 20%.', '**/saldo** i **/topka**\nTwoje konto i najbogatsi członkowie.',
+    ].join('\n\n').replace('odbierasz monety', 'odbierasz klub coinsy'),
+  },
+  {
+    title: '📈 Inwestowanie', color: '#2ecc71',
+    description: [
+      '**/crypto**\nKupujesz i sprzedajesz kryptowaluty po prawdziwych kursach. 1 klub coins = 1 zł.', '**Dostępne kryptowaluty:**\n**BTC** (Bitcoin), **ETH** (Ethereum), **LTC** (Litecoin), **SOL** (Solana), **XRP**, **DOGE** (Dogecoin)',
+      '**/gielda**\nAkcje sześciu wymyślonych firm. Ceny zmieniają się co godzinę.',
+    ].join('\n\n'),
+  },
+  {
+    title: '🎲 Hazard i gry', color: '#2ecc71',
+    description: [
+      '**/lotto**\nWpisz swój kod z 6 cyfr. Losowanie codziennie o 18:00.', '**/roulette**\nRuletka: kolory, przedziały i dokładny numer.', '**/blackjack**\nGra w karty z krupierem.',
+      '**/coinflip**\nRzut monetą. Za zgadnięcie podwajasz stawkę.', '**/wordle**\nCodziennie nowe słowo do odgadnięcia.',
+    ].join('\n\n'),
+  },
+]);
+
+/** Announcements the bot sends by itself on #ogłoszenia, one every second day, without a ping. The owner edits them in the panel. */
+export const AUTO_ANNOUNCEMENTS = Object.freeze({
+  name: 'Klubiś ogłasza', everyDays: 2, hour: 17, color: '#2ecc71',
+  texts: [
+    { title: '💰 Zarabiaj klub coinsy', text: 'Wpisz `/work` na {economy}, przepisz kod i odbierz wypłatę. A raz dziennie `/collect` daje Ci dochód z Twojej rangi.' },
+    { title: '🎯 LOTTO o 18:00', text: 'Kup los przez `/lotto` i wpisz swój kod z 6 cyfr. Losowanie jest codziennie o 18:00 na {economy}. Trafisz kto?' },
+    { title: '🔥 Aktywni Tygodnia', text: 'W każdy poniedziałek o 18:00 nagradzamy trzy najaktywniejsze osoby: ranga, klub coinsy i XP x2. Swoje miejsce sprawdzisz przez `/aktywni`.' },
+    { title: '🎁 Co dostajesz za poziomy?', text: 'Od 5 poziomu wysyłasz zdjęcia, od 10 GIF-y i linki, a każda ranga daje więcej z `/collect`. Pełna lista: {perks}' },
+    { title: '💌 Pokaż swoją pracę', text: 'Rysujesz? Wrzuć swoją pracę na {fanart} albo {arts}. Najlepsze trafiają na {featured}.' },
+    { title: '🎥 Co mamy nagrać?', text: 'Masz pomysł na film? Napisz go na {filmIdeas}. Czytamy wszystko.' },
+    { title: '🏛️ Sklep', text: 'W `/shop` kupisz rangę Bogacz, Doradca albo Biznesmen, własny kolor nicku i mnożnik XP. Liczba sztuk jest ograniczona.' },
+    { title: '🤝 Szukasz ekipy?', text: 'Napisz na {team}, w co grasz i o której. A na pogaduchy wpadaj na kanały głosowe: własny zrobisz przez „➕ Stwórz kanał”.' },
+  ],
+});
 
 /** Draft for the owner: goes to the staff chat, never to the public channel by itself. */
 export const ANNOUNCEMENT_DRAFT = `# 🎉 NOWY PIKCZU CLUB
@@ -361,16 +419,17 @@ Zrobiliśmy cały serwer od nowa.
 
 🍏 **Każdy, kto był tu przed zmianą, dostaje rangę OG.** Już nigdy jej nie rozdamy.
 👑 Każdy z nas ma swoją strefę: {pikczu} {wolfio} {oski}
-📈 12 nowych rang za poziomy i bonusy: {perks}
+📈 12 nowych rang za poziomy
 💰 Ekonomia od zera, wszyscy startują równo: \`/work\`, \`/collect\`, \`/lotto\`, \`/shop\` i \`/crypto\` na {economy}
 🔥 Co tydzień nagradzamy trzy najaktywniejsze osoby
+🎁 Boosterzy i Wspierający mają teraz dużo więcej: {perks}
 🔔 Wybierz swoje powiadomienia: {roles}
 
 Widzimy się na {chat}!`;
 
 /** What Discord lets only a person do; posted on the staff chat after the rebuild. */
 export const BY_HAND = `🖐️ **Do zrobienia ręcznie (Discord nie daje tego botom):**
-1. Nadaj role **🐺 Wolfio** i **⚡ Oski** ich kontom. Dopiero wtedy piszą w swoich strefach.
+1. Rolę **💚 Pikczu Club** macie wspólnie: kto ją ma, pisze w strefach, na ogłoszeniach i na wyróżnionych.
 2. **Połączenie z YouTube:** Ustawienia serwera → Role → **▶️ Połączony z YouTube** → Połączenia → Dodaj wymaganie → YouTube.
 3. **Przewodnik po serwerze:** Ustawienia serwera → Onboarding → Przewodnik po serwerze. Powitanie, zadania: {rules} „Zapoznaj się z regulaminem serwera”, {chat} „Przywitaj się!”, {commands} „Jeśli chcesz użyć komend, zrób to tutaj”. Zasoby: {rules} {faq} {roles} {perks}
 4. **Tag serwera** (jak DEUS): Ustawienia serwera → Tag serwera (potrzebne boosty).

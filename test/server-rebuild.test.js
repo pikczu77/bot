@@ -19,6 +19,9 @@ const { getActivitySettings } = await import('../src/services/activity.js');
 const { getGuildConfig } = await import('../src/services/config/guildConfig.js');
 const { getSelfRolePanels } = await import('../src/services/selfRoleService.js');
 const { updateWhitelistConfig } = await import('../src/services/minecraftWhitelist.js');
+const { getWelcomeConfig } = await import('../src/utils/database.js');
+const { getAnnouncer } = await import('../src/services/announcer.js');
+const { cleanUp, listLeftovers, runUpdate } = await import('../src/services/serverUpdate.js');
 const { getChatSettings } = await import('../src/services/chatEngagement.js');
 const { runWithLocale } = await import('../src/i18n/index.js');
 const rebuild = await import('../src/services/serverRebuild.js');
@@ -28,6 +31,7 @@ const { buildPlanView, handleRebuildModal, przebuduj } = await import('../src/co
 const client = { guilds: { cache: new Collection() }, users: { fetch: async () => null, cache: new Collection() }, commands: new Collection() };
 const P = PermissionFlagsBits;
 
+client.application = { emojis: { fetch: async () => new Collection(), create: async ({ name }) => ({ id: '123456789012345678', name }) } };
 before(async () => { client.db = (await initializeDatabase()).db; });
 
 /** Roles and channels that change like the real ones. */
@@ -81,7 +85,10 @@ function liveGuild(name, { botPermissions = [P.Administrator] } = {}) {
         return own ? base.remove(own.deny).add(own.allow) : base;
       },
       send: async (payload) => { const message = { id: snowflake(), ...payload, edit: async (next) => Object.assign(message, next), delete: async () => {} }; channel.sent.push(message); return message; },
-      messages: { fetch: async (id) => channel.sent.find((message) => message.id === id) ?? null, delete: async () => {} },
+      messages: {
+        fetch: async (id) => (typeof id === 'object' ? new Collection() : channel.sent.find((message) => message.id === id) ?? null), delete: async () => {},
+        edit: async (id, next) => { const message = channel.sent.find((one) => one.id === id); if (!message) throw Object.assign(new Error('Unknown Message'), { code: 10008 }); return Object.assign(message, next); },
+      },
       threads: { create: async (post) => { channel.posts.push(post); return post; } },
       setName: async (next) => { channel.name = next; },
       delete: async () => { guild.deleted.push(channel.name); guild.channels.cache.delete(channel.id); },
@@ -102,7 +109,8 @@ function liveGuild(name, { botPermissions = [P.Administrator] } = {}) {
   guild.setAFKChannel = async (id) => { guild.afkChannelId = id; };
   guild.editOnboarding = async (options) => { guild.onboarding = options; };
   guild.patches = [];
-  guild.client = { ...client, db: client.db, rest: { patch: async (url, options) => { guild.patches.push({ path: url, ...options }); return {}; } } };
+  guild.client = { ...client, db: client.db, rest: { patch: async (url, options) => { guild.patches.push({ path: url, ...options }); return {}; }, put: async (url, { body }) => { if (guild.refuseOnboarding) throw new Error(guild.refuseOnboarding); guild.onboarding = body; return {}; } } };
+  guild.members.me.roles.highest = { position: 500, comparePositionTo: () => 1 };
   return { guild, makeRole, makeChannel };
 }
 
@@ -170,7 +178,7 @@ test('blueprint: unique keys, limits of Discord, no dangerous rights outside the
   for (const question of ONBOARDING.questions) for (const option of question.options) assert.ok(option.title.length <= 50 && ROLES.some((role) => role.key === option.role));
 });
 
-test('the plan changes nothing, finds channels by name and leaves Club SMP, tickets and the nick channel alone', async () => {
+test('the plan changes nothing, finds channels by name and leaves tickets and the nick channel alone', async () => {
   const { guild, c, r } = pikczuClub();
   await updateWhitelistConfig(guild.id, (data) => { data.channelId = c.whitelist.id; });
   const names = [...guild.channels.cache.values()].map((channel) => channel.name).join();
@@ -178,10 +186,10 @@ test('the plan changes nothing, finds channels by name and leaves Club SMP, tick
   assert.equal([...guild.channels.cache.values()].map((channel) => channel.name).join(), names);
   assert.equal(plan.blocked, false);
   const found = Object.fromEntries(plan.channels.filter(({ channel }) => channel).map(({ spec, channel }) => [spec.key, channel.id]));
-  for (const key of ['counter', 'rules', 'events', 'films', 'roles', 'boosts', 'tickets', 'welcome', 'news', 'team', 'chat', 'klubis', 'night', 'media', 'arts', 'fanart', 'commands', 'funny', 'ideas', 'clubsmp']) assert.equal(found[{ clubsmp: 'smp', ideas: 'filmIdeas' }[key] ?? key], c[key].id, key);
+  for (const key of ['counter', 'rules', 'events', 'films', 'roles', 'boosts', 'tickets', 'welcome', 'news', 'team', 'chat', 'klubis', 'night', 'media', 'arts', 'fanart', 'commands', 'funny', 'ideas']) assert.equal(found[{ ideas: 'filmIdeas' }[key] ?? key], c[key].id, key);
   for (const key of ['chat']) assert.equal(found[key], c[key].id, key);
-  assert.deepEqual(plan.archiveChannels.map((channel) => channel.name).sort(), ['losowe', '🧻 | stary-kanał'].sort());
-  assert.deepEqual(plan.keptCategories.map((category) => category.name), ['Tickety', 'Club SMP']);
+  assert.deepEqual(plan.archiveChannels.map((channel) => channel.name).sort(), ['losowe', '🍏 | clubsmp', '🧻 | stary-kanał', '📜 | regulamin'].sort());
+  assert.deepEqual(plan.keptCategories.map((category) => category.name), ['Tickety']);
   assert.deepEqual(plan.keptChannels.map((channel) => channel.id), [c.whitelist.id]);
   assert.deepEqual(plan.deleteRoles.map((role) => role.name).sort(), ['LVL 10', 'fan kebaba']);
   assert.ok(!plan.deleteRoles.includes(r.booster) && !plan.deleteRoles.includes(r.supporter));
@@ -221,8 +229,7 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   assert.equal(channelNamed(guild, '💬│chat').id, c.chat.id);
   assert.equal(parentName(guild, c.chat), '💬 SPOŁECZNOŚĆ');
   assert.equal(c.counter.name, '👥 Licznik osób: 321', 'the bot counts people on the old counter channel');
-  assert.equal(c.smpRules.name, '📜 | regulamin');
-  assert.equal(parentName(guild, c.smpRules), 'Club SMP');
+  assert.equal(parentName(guild, c.smpRules), '📦 ARCHIWUM', 'Club SMP goes with the rest');
   assert.equal(parentName(guild, c.ticket), 'Tickety');
   assert.equal(parentName(guild, c.old), '📦 ARCHIWUM');
   assert.ok(!c.old.permissionsFor(guild.roles.everyone).has(P.ViewChannel));
@@ -262,20 +269,22 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   const later = mockMember(guild, mockUser('spozniony'));
   assert.equal(await rebuild.restoreOg(later), false);
 
-  // The three of the club: a zone and a voice room each, only for its owner; the trap is closed.
-  const wolfio = roleNamed(guild, '🐺 Wolfio');
+  // One rank for the three of the club: it writes in every zone and on "wyróżnione", nobody else does.
   const zone = channelNamed(guild, '🐺│wolfio');
-  assert.ok(zone.permissionOverwrites.cache.get(wolfio.id).allow.has(P.SendMessages) && !zone.permissionOverwrites.cache.has(roleNamed(guild, '⚡ Oski').id));
-  assert.ok(!zone.permissionsFor(everyone).has(P.SendMessages));
-  assert.ok(c.news.permissionOverwrites.cache.get(wolfio.id).allow.has(P.SendMessages));
+  for (const channel of [zone, channelNamed(guild, '🏆│wyróżnione')]) {
+    assert.ok(channel.permissionOverwrites.cache.get(r.owner.id).allow.has(P.SendMessages), channel.name);
+    assert.ok(!channel.permissionsFor(everyone).has(P.SendMessages) && !channel.permissionOverwrites.cache.has(r.admin.id), channel.name);
+  }
+  assert.ok(c.news.permissionOverwrites.cache.get(r.owner.id).allow.has(P.SendMessages));
+  for (const name of ['💌│fanart', '🎨│arty']) assert.ok(channelNamed(guild, name).permissionsFor(everyone).has([P.SendMessages, P.AttachFiles]), name);
   const room = channelNamed(guild, '⚡ Oski');
-  assert.ok(room.permissionOverwrites.cache.get(guild.id).deny.has(P.Connect) && room.permissionOverwrites.cache.get(roleNamed(guild, '⚡ Oski').id).allow.has(P.Connect));
+  assert.ok(room.permissionOverwrites.cache.get(guild.id).deny.has(P.Connect) && room.permissionOverwrites.cache.get(r.owner.id).allow.has(P.Connect));
   const trap = channelNamed(guild, '🍯│nie-pisz-tutaj');
   assert.ok(!trap.permissionsFor(everyone).has(P.SendMessages) && trap.sent.length === 1);
   assert.equal(r.owner.name, 'pikczu club', 'a role above the bot is left as it is');
   const [rulesScreen] = guild.patches;
   assert.match(rulesScreen.path, /member-verification/);
-  assert.equal(JSON.parse(rulesScreen.body.form_fields)[0].values.length, 13);
+  assert.equal(rulesScreen.body.form_fields[0].values.length, 13);
 
   // Resets.
   assert.notEqual((await getEconomyData(client, guild.id, people.ola.id)).wallet, 300_000);
@@ -293,18 +302,24 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   assert.deepEqual(economy.channels, { mode: 'allow', list: [channelNamed(guild, '💰│ekonomia').id, c.commands.id] });
   assert.ok(economy.income.roles.some((entry) => entry.roleId === og.id) && economy.income.roles.some((entry) => entry.roleId === r.supporter.id));
   assert.equal(economy.income.bonuses.length, 3);
-  assert.deepEqual([economy.workCode, economy.currency.symbol, economy.commands.work.max], [true, 'monet 🪙', 300]);
+  assert.deepEqual([economy.workCode, economy.currency.symbol, economy.commands.work.max], [true, 'klub coinsów <:klubcoin:123456789012345678>', 300]);
   assert.equal(economy.clubShop.roles.rich, roleNamed(guild, '💰 Bogacz').id);
   assert.equal((await getActivitySettings(guild.id)).enabled, true);
   assert.equal((await getChatSettings(guild.id)).channelId, c.chat.id);
-  assert.equal((await getSelfRolePanels(guild.id)).length, 3);
+  assert.equal((await getSelfRolePanels(guild.id)).length, 2);
+  const welcome = await getWelcomeConfig(client, guild.id);
+  assert.deepEqual([welcome.welcomeEmbed.title, welcome.welcomeCard], ['Nowa osoba!!', true]);
+  assert.deepEqual([economy.missions.enabled, economy.serverBoost.pack, economy.serverBoost.cashReward, leveling.clearOnLeave], [false, null, 0, false]);
+  assert.equal((await getAnnouncer(guild.id)).length, 1);
+  assert.deepEqual([r.booster.name, r.booster.hoist, r.booster.permissions.has(P.ChangeNickname), everyone.permissions.has(P.ChangeNickname)], ['🔮 Booster', true, true, false]);
+  assert.ok(r.booster.position > roleNamed(guild, 'LVL 100 · Władca Klubu').position && r.supporter.position > r.booster.position);
 
   // Texts: no placeholder left, the announcement only as a draft for the staff.
   assert.equal(channelNamed(guild, '❓│faq').posts.length, 10);
   const texts = JSON.stringify([channelNamed(guild, '🎁│bonusy').sent, channelNamed(guild, '❓│faq').posts, channelNamed(guild, '🛡️│ekipa-chat').sent, c.tickets.sent]);
   assert.ok(!/\{\w+\}/.test(texts), texts.match(/\{\w+\}/)?.[0]);
   assert.equal(c.news.sent.length, 0);
-  assert.ok(guild.onboarding.enabled && guild.onboarding.prompts.length === 5 && guild.onboarding.defaultChannels.length >= 7);
+  assert.ok(guild.onboarding.enabled && guild.onboarding.prompts.length === 4 && guild.onboarding.default_channel_ids.length >= 7);
 
   // A second run: nothing doubled, nothing more in the archive, no second FAQ.
   const count = guild.channels.cache.size;
@@ -334,7 +349,7 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
 
 test('one broken piece is a warning, the rest is done; a snapshot that cannot be saved stops everything', async () => {
   const { guild, c } = pikczuClub();
-  guild.editOnboarding = async () => { throw new Error('Onboarding wymaga 7 kanałów'); };
+  guild.refuseOnboarding = 'Onboarding wymaga 7 kanałów';
   const result = await run(() => rebuild.runRebuild(client, guild, { flags: '' }));
   assert.equal(result.warnings.length, 1);
   assert.match(result.warnings[0], /Onboarding/);
@@ -370,6 +385,98 @@ test('OG goes on after a restart and stops when Discord refuses every time', asy
   await rebuild.startOg(client, guild);
   const { og: state } = await rebuild.getRebuildState(guild.id);
   assert.deepEqual([state.status, state.failed], ['failed', 25]);
+});
+
+test('the update: money stays, deleted things stay deleted, renamed ones keep their name, everything is sorted', async () => {
+  const { guild, c, r, people, makeRole, makeChannel } = pikczuClub();
+  const zone = makeChannel({ name: 'Wspierający', type: ChannelType.GuildCategory });
+  const vip = makeChannel({ name: '💎｜czat', parent: zone.id });
+  const early = makeChannel({ name: '🎥｜sneak-peek', parent: zone.id });
+  for (const channel of [vip, early]) channel.permissionOverwrites.edit = async (id, change) => { channel.opened = [id, change]; };
+  await run(() => rebuild.runRebuild(client, guild, { flags: 'el' }));
+  await rebuild.startOg(client, guild);
+  // What the version before left behind: own ranks of two people, a film ping, the fan art channel as fan art.
+  const [wolfio, oski, films] = ['🐺 Wolfio', '⚡ Oski', 'Ping Filmy'].map((name) => makeRole({ name }));
+  people.ola.roles.cache.set(oski.id, oski);
+  people.ola.roles.cache.set(films.id, films);
+  const { guildStore } = await import('../src/utils/featureKit.js');
+  await guildStore('server-rebuild').update(guild.id, (data) => {
+    Object.assign(data.roles, { wolfio: wolfio.id, oski: oski.id, pingFilms: films.id });
+    data.channels.fanart = data.channels.featured;
+    delete data.channels.featured;
+  });
+  // What the owner did since: deleted a channel and a rank, renamed a room, moved a channel away.
+  const old = structuredClone((await rebuild.getRebuildState(guild.id)).channels);
+  await channelNamed(guild, '💌│fanart').delete();
+  await channelNamed(guild, '🎁│wrapped').delete();
+  await roleNamed(guild, '💻 Developer').delete();
+  guild.channels.cache.get(old.voice1).name = '🎧 Nora';
+  guild.channels.cache.get(old.media).parentId = guild.channels.cache.get(old.economy).parentId;
+  await setEconomyData(client, guild.id, people.ola.id, { ...(await getEconomyData(client, guild.id, people.ola.id)), wallet: 777 });
+
+  const result = await run(() => runUpdate(client, guild));
+  assert.deepEqual(result.warnings, ['rola ⚡ Oski: ma 1 osób, zostawiam']);
+  assert.equal((await getEconomyData(client, guild.id, people.ola.id)).wallet, 777);
+  assert.ok(!guild.roles.cache.has(wolfio.id) && !guild.roles.cache.has(films.id) && guild.roles.cache.has(oski.id));
+  assert.ok(!channelNamed(guild, '🎁│wrapped') && !roleNamed(guild, '💻 Developer'));
+  assert.equal(guild.channels.cache.get(old.voice1).name, '🎧 Nora');
+  assert.equal(parentName(guild, guild.channels.cache.get(old.media)), '💬 SPOŁECZNOŚĆ');
+  assert.equal(guild.channels.cache.get(old.fanart).name, '🏆│wyróżnione', 'the old channel with its pictures');
+  assert.ok(channelNamed(guild, '💌│fanart') && channelNamed(guild, '💌│fanart').id !== old.fanart);
+  assert.deepEqual([vip.opened[0], early.opened], [r.booster.id, undefined], 'boosters see the chat, not the early films');
+
+  const order = [...guild.channels.cache.values()].filter((channel) => channel.type === ChannelType.GuildCategory).sort((a, b) => a.rawPosition - b.rawPosition).map((channel) => channel.name);
+  assert.deepEqual(order.slice(0, 6), ['📊 STATYSTYKI', '📋 WAŻNE', '👑 NASZA TRÓJKA', '❓ POMOC', '💬 SPOŁECZNOŚĆ', '💰 EKONOMIA']);
+  assert.equal(order.at(-1), '🛡️ EKIPA');
+  const inside = (name) => [...guild.channels.cache.values()].filter((channel) => parentName(guild, channel) === name).sort((a, b) => a.rawPosition - b.rawPosition).map((channel) => channel.name);
+  assert.deepEqual(inside('📋 WAŻNE').slice(0, 4), ['👋│powitalnia', '📋│regulamin', '📣│ogłoszenia', '📊│ankiety']);
+  assert.equal(inside('📋 WAŻNE').at(-1), '🍏 | clubsmp', 'what is not in the plan goes last');
+  // A second update has nothing to do.
+  const count = guild.channels.cache.size;
+  assert.deepEqual((await run(() => runUpdate(client, guild))).warnings, ['rola ⚡ Oski: ma 1 osób, zostawiam']);
+  assert.equal(guild.channels.cache.size, count);
+
+  // Clean-up: only what is not in the plan, with the messages written down first.
+  const left = await listLeftovers(client, guild);
+  assert.deepEqual(left.channels.map((entry) => entry.name).sort(), ['losowe', 'nicki', '📜 | regulamin', '🍏 | clubsmp', '🧻 | stary-kanał'].sort());
+  assert.ok(left.roles.some((entry) => entry.name === 'fan kebaba' && entry.members === 1));
+  await assert.rejects(cleanUp(client, guild, { channels: [c.chat.id] }), /nie są na liście/);
+  assert.ok(guild.channels.cache.has(c.chat.id));
+  c.clubsmp.messages.fetch = async ({ before }) => (before ? new Collection() : new Collection([['1', { createdTimestamp: 1, author: { tag: 'pikczu' }, content: 'ip serwera', attachments: new Collection() }]]));
+  const smp = left.categories.find((entry) => entry.name === 'Club SMP');
+  const done = await cleanUp(client, guild, { channels: [c.clubsmp.id, c.smpRules.id], categories: [smp.id], roles: [r.useless.id] });
+  assert.deepEqual([done.deleted.channels.length, done.deleted.categories, done.deleted.roles, done.warnings], [2, ['Club SMP'], ['fan kebaba'], []]);
+  assert.ok(!guild.channels.cache.has(c.clubsmp.id) && guild.channels.cache.has(c.old.id));
+  const { gunzipSync } = await import('node:zlib');
+  assert.match(gunzipSync(fs.readFileSync(path.join(process.env.DATA_DIR, 'przebudowa', done.messages))).toString(), /ip serwera/);
+  // No copy of the messages, no deleting.
+  c.old.messages.fetch = async () => { throw new Error('Missing Access'); };
+  const refused = await cleanUp(client, guild, { channels: [c.old.id] });
+  assert.deepEqual([refused.deleted.channels, refused.warnings.length], [[], 1]);
+  assert.ok(guild.channels.cache.has(c.old.id));
+});
+
+test('the role list: raw numbers that are too low are numbered again by moving one role first', async () => {
+  const { guild, r } = pikczuClub();
+  const top = { position: 500, rawPosition: 12, comparePositionTo: () => 1 };
+  guild.members.me.roles.highest = top;
+  const real = guild.roles.setPositions;
+  const calls = [];
+  guild.roles.setPositions = async (list) => { calls.push(list.length); top.rawPosition = 500; return real(list); };
+  const { warnings } = await run(() => rebuild.runRebuild(client, guild, { flags: '' }));
+  assert.deepEqual(warnings, []);
+  assert.equal(calls[0], 1);
+  assert.ok(calls[1] > 40 && r.admin.position > roleNamed(guild, 'LVL 100 · Władca Klubu').position);
+});
+
+test('the role list: too little room under the bot is said in words, nothing is half moved', async () => {
+  const { guild, r } = pikczuClub();
+  guild.members.me.roles.highest = { position: 12, comparePositionTo: () => 1 };
+  const before = r.admin.position;
+  const { warnings } = await run(() => rebuild.runRebuild(client, guild, { flags: '' }));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Przeciągnij rolę bota/);
+  assert.equal(r.admin.position, before);
 });
 
 test('an undo stops the giving of OG, and a second plan leaves the money alone', async () => {

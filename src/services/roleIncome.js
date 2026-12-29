@@ -55,6 +55,10 @@ export const collectView = (guildId, result) => ({
   allowedMentions: { parse: [] },
 });
 
+/** Bigger pay for work and challenges: the best of the member's roles, in percent (130 = 1.3x). */
+export const earningsPercent = (settings, member) => (settings.income?.earnings ?? [])
+  .filter(({ roleId }) => member?.roles?.cache?.has(roleId)).reduce((best, { percent }) => Math.max(best, Number(percent) || 100), 100);
+
 const auto = guildStore('autocollect', { users: [] });
 export const autoUsers = async (guildId) => (await auto.get(guildId)).users;
 

@@ -8,6 +8,7 @@ import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 import { resolveMemberJoin } from '../services/inviteService.js';
 import { autoRoleDelayFor, autoRolesFor, getAutoRoleSettings } from '../services/autoRoleService.js';
+import { restoreMember } from '../services/memberMemory.js';
 import { restoreOg } from '../services/serverRebuild.js';
 import { t } from '../i18n/index.js';
 
@@ -69,7 +70,9 @@ export default {
             }
         }
         
-        // An OG who left and came back.
+        // Somebody who was here before finds their roles and nick again.
+        await restoreMember(member).catch((error) => logger.warn(`Roles of ${user.id} not given back: ${error.message}`));
+        // An OG who left before the roles were remembered.
         await restoreOg(member).catch((error) => logger.debug(`OG not restored for ${user.id}: ${error.message}`));
 
         if (config?.verification?.enabled || config?.verification?.autoVerify?.enabled) {

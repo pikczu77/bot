@@ -166,7 +166,7 @@ async function noteLevelBadges(client, guild, member, level) {
 }
 
 // The picture goes only to a channel picked for level-ups; on the chat it would push the talk away.
-async function levelCardOf(guild, member, levelData, config) {
+export async function levelCardOf(guild, member, levelData, config) {
   const rankId = Object.entries(config.roleRewards || {}).filter(([level]) => Number(level) <= levelData.level).sort(([a], [b]) => Number(b) - Number(a))[0]?.[1];
   const rank = rankId ? guild.roles.cache.get(rankId) : null;
   const buffer = await placeOf(guild, member, levelData).then((place) => renderLevelCard({

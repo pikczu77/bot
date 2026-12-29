@@ -15,6 +15,7 @@ import {
 } from '../utils/database.js';
 import { t } from '../i18n/index.js';
 import { forgetKlubisMember } from '../services/klubis.js';
+import { forgetMember } from '../services/memberMemory.js';
 const wipedataConfirmHandler = {
   name: 'wipedata_yes',
   async execute(interaction, client) {
@@ -56,6 +57,7 @@ const wipedataConfirmHandler = {
       ];
 
       await forgetKlubisMember(guildId, userId);
+      await forgetMember(guildId, userId);
 
       let deletedCount = 0;
       const deleteErrors = [];

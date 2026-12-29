@@ -21,6 +21,7 @@
 //
 // A sentence is read by services/klubisBrain.js, real questions are answered by services/klubisFacts.js.
 
+import { mentionsRetired } from '../config/commands/clubEconomy.js';
 import { guildStore } from '../utils/featureKit.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -116,7 +117,10 @@ export function findSkill(text, raw = '', { aloneOnly = false } = {}) {
 export const pickLine = (lines, random = Math.random) => lines[Math.floor(random() * lines.length) % lines.length];
 
 /** One of the lines, but not one this list said lately. */
-function pickFresh(lines, guildId, list, random) {
+function pickFresh(all, guildId, list, random) {
+  // Never send anyone to a command that is gone.
+  const known = all.filter((line) => !mentionsRetired(line));
+  const lines = known.length ? known : all;
   const key = `${guildId}:${list}`;
   const recent = recentLines.get(key) ?? [];
   const fresh = lines.filter((line) => !recent.includes(line));

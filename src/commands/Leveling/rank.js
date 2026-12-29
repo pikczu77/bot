@@ -3,6 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { getUserLevelData, getLevelingConfig, getXpForLevel } from '../../services/leveling/leveling.js';
 
+import { levelCardOf } from '../../services/leveling/xpSystem.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { t } from '../../i18n/index.js';
 export default {
@@ -86,7 +87,9 @@ export default {
       .setColor('#2ecc71')
       .setTimestamp();
 
-    await InteractionHelper.safeEditReply(interaction, { embeds: [embed] });
+    const files = await levelCardOf(interaction.guild, member, safeUserData, levelingConfig);
+    if (files.length) embed.setImage(`attachment://${files[0].name}`).setThumbnail(null).setFields([]);
+    await InteractionHelper.safeEditReply(interaction, { embeds: [embed], files });
     logger.debug(`Rank checked for user ${targetUser.id} in guild ${interaction.guildId}`);
   }
 };

@@ -1,3 +1,4 @@
+import { isRetired } from '../../config/commands/clubEconomy.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -147,6 +148,8 @@ function collectCommandPayloads(client) {
 
         const commandName = command.data.name;
         logger.debug(`Processing command for registration: ${commandName}`);
+        // Still in the code, not on Discord (config/commands/clubEconomy.js).
+        if (isRetired(commandName)) continue;
 
         if (registeredNames.has(commandName)) {
             logger.debug(`Skipping duplicate command: ${commandName}`);

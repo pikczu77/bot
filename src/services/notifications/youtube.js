@@ -194,7 +194,9 @@ async function bestThumbnail(videoId) {
  * Build the notification message: a ping line plus a red card with the channel,
  * the video title, the subscriber count and the big thumbnail.
  */
-export async function buildNotification(feed, video, channel = {}) {
+export async function buildNotification(feed, video, channel = {}, guildId = null) {
+  // The role of @everyone has the id of the server: the owner pings everyone about films (2026-12-29).
+  const everyone = Boolean(guildId) && feed.roleId === guildId;
   const name = channel.name || feed.name || video.author || 'YouTube';
   const avatar = channel.avatar || feed.avatar || null;
   const channelUrl = `https://www.youtube.com/channel/${feed.id}`;
@@ -205,7 +207,7 @@ export async function buildNotification(feed, video, channel = {}) {
     .replace(/\{title\}/g, video.title)
     // <...> stops Discord adding its own preview next to our card.
     .replace(/\{url\}/g, `<${video.url}>`)
-    .replace(/\{role\}/g, feed.roleId ? `<@&${feed.roleId}>` : '')
+    .replace(/\{role\}/g, everyone ? '@everyone' : feed.roleId ? `<@&${feed.roleId}>` : '')
     .replace(/ {2,}/g, ' ')
     .trim();
 
@@ -227,7 +229,7 @@ export async function buildNotification(feed, video, channel = {}) {
   return {
     content: content.slice(0, 2000),
     embeds: [embed],
-    allowedMentions: { roles: feed.roleId ? [feed.roleId] : [], parse: [] },
+    allowedMentions: everyone ? { parse: ['everyone'] } : { roles: feed.roleId ? [feed.roleId] : [], parse: [] },
   };
 }
 
@@ -288,7 +290,7 @@ export async function sendTestNotification(guild, channelId) {
   if (!channel?.isTextBased?.()) throw userError(t`The notification channel no longer exists.`);
   const [video] = await fetchVideos(feed.id);
   if (!video) throw userError(t`**${feed.name}** has no videos to show yet.`);
-  const payload = await buildNotification(feed, video, await getChannelInfo(feed.id));
+  const payload = await buildNotification(feed, video, await getChannelInfo(feed.id), guild.id);
   await channel.send({ ...payload, allowedMentions: { parse: [] } });
   return video;
 }
@@ -316,7 +318,7 @@ async function checkGuildFeeds(client, guild, videoCache) {
         if (video.published && Date.now() - new Date(video.published).getTime() > 24 * 60 * 60 * 1000) continue;
         if (feed.includeShorts === false && await isShort(video.id)) continue;
 
-        const payload = await buildNotification(feed, video, await getChannelInfo(feed.id));
+        const payload = await buildNotification(feed, video, await getChannelInfo(feed.id), guild.id);
         await channel.send(payload).catch((error) => {
           logger.warn(`YouTube notification for ${feed.id} could not be sent in guild ${guild.id}: ${error.message}`);
         });

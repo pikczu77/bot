@@ -6,6 +6,7 @@ import { checkRateLimit } from '../utils/rateLimiter.js';
 import { parsePrefixCommand } from '../utils/prefixParser.js';
 import { supportsPrefixExecution, executePrefixCommand, resolvePrefixAccessKey } from '../utils/messageAdapter.js';
 import { resolveCommandAlias, resolveSubcommandAlias } from '../config/commands/commandAliases.js';
+import { isRetired } from '../config/commands/clubEconomy.js';
 import { getPrefixRestriction } from '../config/commands/prefixRestrictions.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, isMaintenanceMode } from '../config/bot.js';
@@ -87,7 +88,7 @@ async function handlePrefixCommand(message, client) {
       }
     }
 
-    if (!command) {
+    if (!command || (isRetired(command.data?.name) && process.env.NODE_ENV !== 'test')) {
       logger.warn(`Command not found: ${resolvedCommandName}`);
       return; 
     }

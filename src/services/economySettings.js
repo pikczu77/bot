@@ -68,11 +68,11 @@ export const ECONOMY_DEFAULTS = Object.freeze({
     challenge: { cooldownMinutes: 240, rewardPercent: 100 },
   },
   // /collect: the best paying role counts, bonus roles add percent. Filled by /bot przebuduj, like the two below.
-  income: { roles: [], bonuses: [], autoRoleId: null },
+  income: { roles: [], bonuses: [], autoRoleId: null, earnings: [] },
   // /work with a code to retype instead of job contracts (services/club/workCode.js).
   workCode: false,
   // /shop (services/club/clubShop.js): roles { business, rich, advisor }; colorBelow = nick colours go right under this role.
-  clubShop: { roles: {}, colorBelow: null },
+  clubShop: { roles: {}, colorBelow: null, colorRoles: [] },
   // Missions (services/progress.js): off = no daily/weekly missions; rewardPercent scales their rewards.
   missions: { enabled: true, rewardPercent: 100 },
   // /przypomnienia (services/reminders.js): off = no reminder DMs on this server.
@@ -154,7 +154,7 @@ function normalize(stored) {
       roles: Array.isArray(stored.shop.roles) ? stored.shop.roles : [],
     };
   }
-  if (Array.isArray(stored.income?.roles)) settings.income = { roles: stored.income.roles, bonuses: stored.income.bonuses ?? [], autoRoleId: stored.income.autoRoleId ?? null };
+  if (Array.isArray(stored.income?.roles)) settings.income = { roles: stored.income.roles, bonuses: stored.income.bonuses ?? [], autoRoleId: stored.income.autoRoleId ?? null, earnings: stored.income.earnings ?? [] };
   if (typeof stored.workCode === 'boolean') settings.workCode = stored.workCode;
   if (isPlainObject(stored.clubShop)) Object.assign(settings.clubShop, stored.clubShop);
   if ((Number(stored.balanceVersion) || 1) < 2) {
@@ -275,13 +275,20 @@ const GROUP_RE = /\B(?=(\d{3})+(?!\d))/g;
 const TIGHT_SYMBOL_RE = /^[^\p{L}\p{N}<\s]{1,2}$/u;
 
 export function formatMoney(settings, amount) {
-  const { symbol, position, separator } = settings.currency;
+  const { position, separator, forms } = settings.currency;
   const value = Math.trunc(Number(amount) || 0);
+  // forms = [one, few, many] of a Polish word; the symbol is written with the last one.
+  const symbol = Array.isArray(forms) ? settings.currency.symbol.replace(forms[2], formOf(Math.abs(value), forms)) : settings.currency.symbol;
   const digits = String(Math.abs(value)).replace(GROUP_RE, separator);
   const gap = TIGHT_SYMBOL_RE.test(symbol) ? '' : ' ';
   const text = position === 'right' ? `${digits}${gap}${symbol}` : `${symbol}${gap}${digits}`;
   return value < 0 ? `-${text}` : text;
 }
+
+const formOf = (count, [one, few, many]) => (count === 1 ? one : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? few : many);
+
+/** money() for buttons, menus and forms: Discord shows a custom emoji there as raw text. */
+export const moneyPlain = (guildId, amount) => money(guildId, amount).replace(/\s*<a?:\w+:\d+>/g, '');
 
 /**
  * Format an amount in the guild's currency. Synchronous: uses the settings loaded by

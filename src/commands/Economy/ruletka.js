@@ -6,7 +6,7 @@ import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { progressEmbeds } from '../../services/progress.js';
 import { t, tr } from '../../i18n/index.js';
 import { money } from '../../services/economySettings.js';
-import { ROULETTE_BETS, chanceLine, luckLines, playRound, rouletteColor, spinRoulette } from '../../services/casino.js';
+import { EVEN_MONEY_PAYOUT, ROULETTE_BETS, chanceLine, evenMoney, luckLines, playRound, rouletteColor, spinRoulette } from '../../services/casino.js';
 
 const COLOURS = { '🔴': ['🟥', 'Czerwone'], '⚫': ['⬛', 'Czarne'], '🟢': ['🟩', 'Zielone'] };
 const KINDS = { czerwone: 'Kolor', czarne: 'Kolor', zielone: 'Kolor', parzyste: 'Parzystość', nieparzyste: 'Parzystość', liczba: 'Dokładny numer' };
@@ -29,12 +29,12 @@ export const rouletteCommand = (commandName) => ({
                 .setDescription('What you bet on')
                 .setRequired(true)
                 .addChoices(
-                    { name: 'Red (x1.7)', value: 'czerwone' },
-                    { name: 'Black (x1.7)', value: 'czarne' },
-                    { name: 'Even (x1.7)', value: 'parzyste' },
-                    { name: 'Odd (x1.7)', value: 'nieparzyste' },
-                    { name: '1-18 (x1.7)', value: 'niskie' },
-                    { name: '19-36 (x1.7)', value: 'wysokie' },
+                    { name: 'Red (x2)', value: 'czerwone' },
+                    { name: 'Black (x2)', value: 'czarne' },
+                    { name: 'Even (x2)', value: 'parzyste' },
+                    { name: 'Odd (x2)', value: 'nieparzyste' },
+                    { name: '1-18 (x2)', value: 'niskie' },
+                    { name: '19-36 (x2)', value: 'wysokie' },
                     { name: '1-12 (x3)', value: 'tuzin1' },
                     { name: '13-24 (x3)', value: 'tuzin2' },
                     { name: '25-36 (x3)', value: 'tuzin3' },
@@ -68,11 +68,12 @@ export const rouletteCommand = (commandName) => ({
                 t('For the "one number" bet also fill in `liczba` (0-36).'), { expected: true });
         }
 
-        const round = await playRound({ client, guildId, userId: interaction.user.id, bet }, ({ userData, luck }) => {
+        const round = await playRound({ client, guildId, userId: interaction.user.id, bet }, ({ settings, userData, luck }) => {
             const spin = spinRoulette(betId, number, luck.total);
-            const payout = spin.win ? Math.floor(bet * spin.bet.payout) : 0;
+            const rate = spin.bet.payout === EVEN_MONEY_PAYOUT ? evenMoney(settings) : spin.bet.payout;
+            const payout = spin.win ? Math.floor(bet * rate) : 0;
             userData.wallet = (userData.wallet || 0) - bet + payout;
-            return { ...spin, payout, events: { casinoWin: spin.win ? 1 : 0, casinoPayout: payout, rouletteNumber: spin.win && spin.bet.payout === 36 ? 1 : 0 } };
+            return { ...spin, payout, rate, events: { casinoWin: spin.win ? 1 : 0, casinoPayout: payout, rouletteNumber: spin.win && spin.bet.payout === 36 ? 1 : 0 } };
         });
 
         const target = betId === 'liczba' ? String(number) : tr(round.bet.name);
@@ -85,7 +86,7 @@ export const rouletteCommand = (commandName) => ({
             fields: [
                 ['Rodzaj zakładu', KINDS[betId] ?? 'Przedział'], ['Twój wybór', target], ['Wynik koła', `${square} ${round.result} (${colour})`],
                 ['Stawka', money(guildId, bet)], ['Wypłata', money(guildId, round.payout)], ['Saldo po', money(guildId, round.userData.wallet)],
-                ['Informacja', `Ten zakład płaci ${round.bet.payout}x przy trafieniu. Zielony oznacza trafienie w 0.`, false],
+                ['Informacja', `Ten zakład płaci ${round.rate}x przy trafieniu. Zielony oznacza trafienie w 0.`, false],
             ],
             footer: `Ruletka • 0-36, kolory i dokładny numer\n${chanceLine(round.base, round.chance, round.luck)}\n${t`Next game in ${formatDuration(round.cooldown)}.`}`,
         });
