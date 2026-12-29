@@ -338,7 +338,7 @@ test('answers about the server are added once, next to the server\'s own, and ma
   }
   const asked = message(guild, chat, member, 'Ej, JAK ZAROBIC kase?');
   assert.equal(await handleTagMessage(asked, '!'), true);
-  assert.match(chat.sent.at(-1).content, /\/daily/);
+  assert.match(chat.sent.at(-1).content, /\/work/);
 
   // Deleted in the panel: not added again.
   await setResponders(guild.id, []);

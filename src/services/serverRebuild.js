@@ -18,8 +18,8 @@ import { promisify } from 'node:util';
 import { gzip as gzipCallback, gunzip as gunzipCallback } from 'node:zlib';
 import { AttachmentBuilder, ChannelType, EmbedBuilder, OverwriteType, PermissionsBitField, PermissionFlagsBits, SnowflakeUtil } from 'discord.js';
 import {
-  ANNOUNCEMENT_DRAFT, ARCHIVE_CATEGORY, AUTO_ANNOUNCEMENTS, BOOSTER, BY_HAND, CATEGORIES, CHANNELS, CLUB_KEY, COIN_FORMS, COLOR_LEVEL, COUNTER_NAME, CREATOR_KEYS,
-  EVERYONE_PERMISSIONS, FAQ, KEEP_CATEGORIES, LEVEL_ROLES, LEVEL_UP_MESSAGE, ONBOARDING, ROLES, ROLE_PANELS, RULES, STAFF_KEYS, SUPPORTER_TIERS,
+  ANNOUNCEMENT_DRAFT, ARCHIVE_CATEGORY, AUTO_ANNOUNCEMENTS, BOOSTER, BY_HAND, CATEGORIES, CHANNELS, CLUB_KEY, COIN_FORMS, COLOR_LEVEL, COUNTER_NAME, CREATOR_KEYS, DRAFT_REV,
+  EVERYONE_PERMISSIONS, FAQ, FAQ_RENAMED, FAQ_REV, KEEP_CATEGORIES, LEVEL_ROLES, LEVEL_UP_MESSAGE, ONBOARDING, ROLES, ROLE_PANELS, RULES, STAFF_KEYS, SUPPORTER_TIERS,
   TICKET_CATEGORY, TICKET_PANEL, VIP, WELCOME, WORK, XP_LEVEL, XP_LEVEL_PERCENT, currencyOf, perksEmbeds,
 } from '../config/serverBlueprint.js';
 import { getColor } from '../config/bot.js';
@@ -54,6 +54,7 @@ import { levelFromRoleName } from './leveling/levelRestore.js';
 import { getMediaChannels } from './mediaChannels.js';
 import { getFeeds, updateFeed } from './notifications/youtube.js';
 import { updateMemory } from './memberMemory.js';
+import { refreshStarter } from './tagService.js';
 import { SEASONAL_EVENTS, getSeason, updateSeason } from './seasonalEvents.js';
 import { getServerCounters } from './serverstatsService.js';
 import { getWhitelistConfig } from './minecraftWhitelist.js';
@@ -125,16 +126,16 @@ async function readBindings(client, guild) {
 
 /** Channels and roles that must stay as they are: other modules hold their IDs, or people are using them right now. */
 async function keepSet(client, guild) {
-  const [whitelist, counting, rooms, counters, automod] = await Promise.all([
+  const [whitelist, counting, rooms, counters, automod, welcome] = await Promise.all([
     getWhitelistConfig(guild.id), getCountingGameConfig(client, guild.id), getJoinToCreateConfig(client, guild.id),
-    getServerCounters(client, guild.id), getAutomodConfig(guild.id, { fresh: true }),
+    getServerCounters(client, guild.id), getAutomodConfig(guild.id, { fresh: true }), getWelcomeConfig(client, guild.id),
   ]);
   const channels = [
     whitelist.channelId, whitelist.consoleChannelId, whitelist.chatChannelId, counting?.channelId,
     ...Object.keys(rooms?.temporaryChannels ?? {}), ...(counters ?? []).slice(1).map((counter) => counter.channelId),
     ...(automod.nightChannels ?? []).slice(1).map((entry) => entry.channelId),
   ];
-  const roles = [whitelist.roleId, ...(await getTempRoles(guild.id)).filter((entry) => entry.own).map((entry) => entry.roleId)];
+  const roles = [whitelist.roleId, ...(welcome?.autoRoleBotRoleIds ?? []), ...(await getTempRoles(guild.id)).filter((entry) => entry.own).map((entry) => entry.roleId)];
   for (const event of SEASONAL_EVENTS) roles.push((await getSeason(event, guild.id))?.roleId);
   return { channels: new Set(channels.filter(Boolean)), roles: new Set(roles.filter(Boolean)) };
 }
@@ -494,30 +495,41 @@ async function makeRoles(guild, plan, attempt) {
   }
   // Boosters and paying members of the YouTube channel hold roles Discord manages: the booster rank gets the look of the plan, both get their rights.
   const booster = boosterRole(guild);
-  if (booster?.editable) await attempt('rola boostera', () => booster.edit({ name: BOOSTER.name, colors: { primaryColor: BOOSTER.color }, hoist: true, permissions: flagsOf(VIP), reason: REASON }));
-  for (const role of supporterRoles(guild)) if (role.editable) await attempt(`rola ${role.name}`, () => role.setPermissions(flagsOf(VIP), REASON));
+  if (canEdit(guild, booster)) await attempt('rola boostera', () => booster.edit({ name: BOOSTER.name, colors: { primaryColor: BOOSTER.color }, hoist: true, permissions: flagsOf(VIP), reason: REASON }));
+  for (const role of supporterRoles(guild)) if (canEdit(guild, role)) await attempt(`rola ${role.name}`, () => role.setPermissions(flagsOf(VIP), REASON));
   await attempt('kolejność ról', () => orderRoles(guild, plan, ids));
   return ids;
 }
 
 const boosterRole = (guild) => guild.roles.premiumSubscriberRole ?? null;
+/**
+ * May the bot change the look, rights and place of this role? discord.js says "not editable" for every role Discord manages, but the
+ * booster role and the ranks of the YouTube members can be changed like any other; only deleting them and giving them is refused.
+ */
+function canEdit(guild, role) {
+  if (!role || role.id === guild.id) return false;
+  if (role.editable) return true;
+  const top = guild.members.me?.roles?.highest;
+  return Boolean(role.managed && !role.tags?.botId && top && top.id !== role.id && top.comparePositionTo(role) > 0);
+}
+
 /** Supporter ranks from the lowest to the highest. */
 const supporterRoles = (guild) => [...guild.roles.cache.values()].filter((role) => role.managed && role.tags?.integrationId && !role.tags?.botId).sort((a, b) => a.position - b.position);
 const paidRoles = (guild) => [...supporterRoles(guild).reverse(), boosterRole(guild)].filter(Boolean);
 
 /**
- * Bots on top, then the plan with the paid ranks after the artists. A role the plan does not know keeps its half of the list:
+ * The plan with the paid ranks after the artists; roles of other bots stay where they are. A role the plan does not know keeps its half of the list:
  * above the staff it stays on top, any other stands under the ranks and above the pings.
  */
 async function orderRoles(guild, plan, ids) {
   // Fresh from Discord: many roles were just made, and the cache may hold old places.
   await guild.roles.fetch?.().catch(() => null);
-  const movable = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id && role.editable).sort((a, b) => b.position - a.position);
+  const movable = [...guild.roles.cache.values()].filter((role) => canEdit(guild, role)).sort((a, b) => b.position - a.position);
   const known = new Set(movable.map((role) => role.id));
   const planned = new Set([...Object.values(ids), ...paidRoles(guild).map((role) => role.id)]);
-  const others = movable.filter((role) => !planned.has(role.id) && !role.tags?.botId);
+  const others = movable.filter((role) => !planned.has(role.id));
   const staffPlace = guild.roles.cache.get(ids.admin)?.position ?? Infinity;
-  const order = [...movable.filter((role) => role.tags?.botId), ...others.filter((role) => role.position > staffPlace)].map((role) => role.id);
+  const order = others.filter((role) => role.position > staffPlace).map((role) => role.id);
   for (const spec of ROLES) {
     if (spec.key === 'youtube') order.push(...others.map((role) => role.id));
     if (ids[spec.key]) order.push(ids[spec.key]);
@@ -633,6 +645,7 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
     await set('welcome', { enabled: true, channelId: c.welcome, style: 'embed', embedTitle: WELCOME.title, message: WELCOME.message, embedColor: WELCOME.color, ping: false });
     await attempt('powitanie', () => updateWelcomeConfig(client, guild.id, { welcomeCard: true }));
   }
+  await attempt('odpowiedzi Klubisia', () => refreshStarter(guild.id, (text) => withChannels(text, c)));
   if (roles.member) await set('autorole', { roleIds: [roles.member] });
   if (c.logs) {
     await set('logging', { enabled: true, channelId: c.logs });
@@ -741,22 +754,32 @@ async function postTexts(guild, { channels: c, before, attempt }) {
   if (guide) await attempt('poradnik', () => postEconomyGuide({ guild, channel: guide }));
 
   const faq = c.faq ? guild.channels.cache.get(c.faq) : null;
-  if (faq && !posts.faq) {
+  if (faq && posts.faq !== FAQ_REV) {
     await attempt('faq', async () => {
+      // An older version is on the channel: the posts keep their place and only get the new words.
+      const old = posts.faq && faq.threads?.fetchActive ? [...(await faq.threads.fetchActive()).threads.values(), ...((await faq.threads.fetchArchived().catch(() => null))?.threads.values() ?? [])] : [];
+      const mine = (title) => old.find((thread) => thread.ownerId === guild.client.user.id && (thread.name === title || thread.name === FAQ_RENAMED[title]));
       // The newest post is on top of a forum, so the list goes in from its end.
       for (const entry of [...FAQ].reverse()) {
         const content = withChannels(entry.text, c);
+        const thread = mine(entry.title);
+        if (thread) {
+          const message = await thread.fetchStarterMessage().catch(() => null);
+          if (message && message.content !== content) await message.edit({ content });
+          if (thread.name !== entry.title) await thread.setName(entry.title);
+          continue;
+        }
         if (faq.threads && faq.type === ChannelType.GuildForum) await faq.threads.create({ name: entry.title, message: { content }, reason: REASON });
         else await faq.send({ embeds: [embedOf({ title: entry.title, description: content, color: '#2ecc71' })] });
       }
-      posts.faq = true;
+      posts.faq = FAQ_REV;
     });
   }
   const staff = c.staffChat ? guild.channels.cache.get(c.staffChat) : null;
-  if (staff && !posts.draft) {
+  if (staff && posts.draft !== DRAFT_REV) {
     await attempt('szkic ogłoszenia', async () => {
       await staff.send({ content: `📝 **Szkic ogłoszenia.** Nic nie poszło na ogłoszenia: skopiuj, popraw i wstaw sam.\n\`\`\`md\n${withChannels(ANNOUNCEMENT_DRAFT, c)}\n\`\`\``.slice(0, 2000), allowedMentions: { parse: [] } });
-      posts.draft = true;
+      posts.draft = DRAFT_REV;
     });
   }
   if (staff && !posts.byHand) {

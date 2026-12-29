@@ -313,14 +313,18 @@ export const TICKET_PANEL = Object.freeze({
   button: 'Stwórz ticket!',
 });
 
+/** Bump after a change of FAQ or of the draft: the next update edits the posts (a new title: put the old one in FAQ_RENAMED). */
+export const FAQ_REV = 2;
+export const DRAFT_REV = 2;
+export const FAQ_RENAMED = Object.freeze({ 'Jak zarabiać klub coinsy ❓': 'Jak zarabiać monety ❓' });
 export const FAQ = Object.freeze([
   { title: 'Co to faq ❓', text: 'FAQ to skrót od „Frequently Asked Questions”, czyli „Często Zadawane Pytania”. Zanim zapytasz na czacie albo otworzysz ticket, zajrzyj tutaj.' },
   { title: 'Dlaczego nie widzę niektórych kanałów ❓', text: 'Kliknij nazwę serwera i zaznacz **Pokaż wszystkie kanały**. Możesz też wejść w **Kanały i role** na górze listy i sam wybrać, co widzisz.' },
   { title: 'Jak wysyłać zdjęcia na czacie ❓', text: 'Zdjęcia na {chat} odblokowuje **5 poziom**, a GIF-y i linki **10 poziom**. Ranga **OG** wysyła zdjęcia od razu.\n\nNa {media}, {gifs}, {arts} i {fanart} wysyła każdy, bez poziomu. Najlepsze prace trafiają na {featured}, a wybieramy je my.' },
   { title: 'Jak działają tutaj role ❓', text: 'Role za poziomy wbijasz pisaniem i rozmową na głosowych. Pingi i gry wybierasz na {roles}. Wszystkie bonusy są na {perks}.' },
   { title: 'Co daje ranga OG ❓', text: '**OG** ma każdy, kto był na serwerze przed wielką przebudową. Już jej nie rozdajemy.\n\n• zdjęcia na czacie od razu\n• +10% do każdego `/collect`\n• 10% więcej XP' },
-  { title: 'Jak zarabiać monety ❓', text: 'Wszystko robisz na {economy}.\n\n• `/work`: przepisz kod, dostań wypłatę\n• `/collect`: raz dziennie dochód z Twojej rangi\n• `/wyzwanie`: zadanie na godzinę\n• `/lotto`: losowanie codziennie o 18:00\n• `/shop`: rangi i dodatki na czas\n\nPełny poradnik: {guide}' },
-  { title: 'Kim są Aktywni Tygodnia ❓', text: 'W każdy poniedziałek o 18:00 nagradzamy trzy najaktywniejsze osoby: ranga, monety i XP x2. Swoje miejsce sprawdzisz przez `/aktywni`. Spam się nie liczy.' },
+  { title: 'Jak zarabiać klub coinsy ❓', text: 'Wszystko robisz na {economy}.\n\n• `/work`: przepisz kod, dostań wypłatę\n• `/collect`: raz dziennie dochód z Twojej rangi\n• `/wyzwanie`: zadanie na godzinę\n• `/lotto`: losowanie codziennie o 18:00\n• `/shop`: rangi i dodatki na czas\n\nPełny poradnik: {guide}' },
+  { title: 'Kim są Aktywni Tygodnia ❓', text: 'W każdy poniedziałek o 18:00 nagradzamy trzy najaktywniejsze osoby: ranga, klub coinsy i XP x2. Swoje miejsce sprawdzisz przez `/aktywni`. Spam się nie liczy.' },
   { title: 'Kiedy nowy film ❓', text: 'Każdy film pojawia się od razu na {films}, z pingiem dla wszystkich. Co robi nasza trójka, sprawdzisz na {pikczu}, {wolfio} i {oski}.' },
   { title: 'Jak mogę być w ekipie ❓', text: 'Rekrutacje ogłaszamy na {news}. Aktywne osoby mają dużo większe szanse. O rangę nie prosimy na czacie ani w ticketach.' },
   { title: 'Co zrobić, jeśli widzę błąd albo ktoś łamie zasady ❓', text: 'Otwórz ticket na {tickets} i dodaj screena. Nie kłóć się z tą osobą na czacie.' },

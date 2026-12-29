@@ -7,6 +7,7 @@ import { createEmbed } from '../utils/embeds.js';
 import { guildStore, userError } from '../utils/featureKit.js';
 import { t } from '../i18n/index.js';
 import { fold, getKlubisSettings, klubisChannelAllowed, pickLine } from './klubis.js';
+import { mentionsRetired } from '../config/commands/clubEconomy.js';
 import { KLUBIS_STARTER } from '../config/klubisReplies.js';
 
 const MAX_TAGS = 100;
@@ -44,6 +45,26 @@ async function loadTags(guildId) {
     }
     current.starterVersion = STARTER_VERSION;
   });
+}
+
+/** Answers from an older version of the list: they send people to commands that are gone, or are about Club SMP (closed 2026-12-29). */
+const OLD_ANSWER = (text) => mentionsRetired(text) || /\bclub ?smp\b/i.test(text);
+
+/** Brings the stored answers up to date. One the owner wrote is touched only when it names a command that is gone. Returns how many changed. */
+export async function refreshStarter(guildId, fill = (text) => text) {
+  let changed = 0;
+  const data = await store.update(guildId, (current) => {
+    current.responders = current.responders.flatMap((entry) => {
+      const responses = entry.responses ?? [entry.response].filter(Boolean);
+      if (!responses.some(OLD_ANSWER)) return [entry];
+      changed += 1;
+      const fresh = KLUBIS_STARTER.find((one) => fold(one.trigger) === fold(entry.trigger))?.responses.map(fill);
+      const left = fresh ?? responses.filter((text) => !OLD_ANSWER(text));
+      return left.length ? [{ trigger: entry.trigger, mode: entry.mode, responses: [...left] }] : [];
+    });
+  });
+  cache.set(guildId, { at: Date.now(), data });
+  return changed;
 }
 
 export const getTagData = (guildId, options = {}) => cached(cache, guildId, loadTags, options.fresh);

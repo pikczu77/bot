@@ -1039,3 +1039,6 @@ change you make, so the next session knows what was done and why.
   - **Clean-up**: only things outside the plan can be deleted; the last 1000 messages of each channel are written to `data/przebudowa/` first, and a channel whose copy failed stays.
   - **Fixed**: the welcome title and colour were sent under wrong names; the join questions carry ids now and fall back to plainer shapes; errors from Discord name the field.
   - Films ping @everyone (`feed.roleId === guild.id`); the film ping role and "Kogo oglądasz" are gone. Panel: module "Ogłoszenia bota" (pikczu.pl/bot).
+  - **After the first live update**: join questions, rules screen and the role order went through. Booster and supporter ranks had been skipped, because discord.js calls every managed role
+    "not editable": `canEdit` in `serverRebuild.js` compares places instead. `FAQ_REV` and `DRAFT_REV` edit posts that are already on the server, `refreshStarter` (tagService) replaces taught
+    answers that name a command that is gone.

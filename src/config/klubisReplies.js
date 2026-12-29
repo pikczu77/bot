@@ -1670,8 +1670,8 @@ export const KLUBIS_SKILLS = [
 // is never given (owner); pikczu.pl/donate = Tipply codes that run in the game live.
 const YT = '<https://youtube.com/@Pikczu77>';
 const EARN = [
-  'Najprościej: `/daily` raz dziennie, potem `/work`, `/fish` i `/nagraj` 💰',
-  'Zacznij od `/daily`, a potem pracuj: `/work`, `/fish`, `/nagraj`. Cały poradnik jest na #ekonomia-info 📖',
+  'Najprościej: `/work` co godzinę i `/collect` raz dziennie 💚',
+  'Przepisz kod w `/work`, odbierz `/collect`, a potem weź `/wyzwanie`. Wszystko o zarabianiu pokaże `/komendy` 📖',
 ];
 const LEVEL = [
   'Pisz na czacie i siedź na kanałach głosowych, XP leci samo ⭐ Swój poziom sprawdzisz w `/poziom`.',
@@ -1687,7 +1687,6 @@ const VIDEO = [
 ];
 const CHANNELS = [`Główny kanał: ${YT} 🎬 Drugi: <https://youtube.com/@PikczuDaily>`];
 const SOCIALS = ['TikTok: <https://tiktok.com/@pikczu77> 📱 Instagram: <https://instagram.com/pikczu77> 📸'];
-const SMP = ['Club SMP to prywatny serwer youtuberów, nie da się na niego wejść 🔒 Kto gra i co się dzieje: <https://pikczu.pl/smp>'];
 const DONATE = ['Wpłacasz przez Tipply z kodem akcji w wiadomości (np. `!zombie`), a akcja dzieje się w grze na żywo 💸 Lista kodów: <https://pikczu.pl/donate>'];
 const TICKET = ['Otwórz ticket przyciskiem na kanale z ticketami: dostaniesz prywatny kanał z ekipą 🎫'];
 
@@ -1696,7 +1695,7 @@ export const KLUBIS_STARTER = [
   { trigger: 'jak zdobyć kasę', mode: 'contains', responses: EARN },
   { trigger: 'jak wbić poziom', mode: 'contains', responses: LEVEL },
   { trigger: 'jak zdobyć xp', mode: 'contains', responses: LEVEL },
-  { trigger: 'jak dostać rangę', mode: 'contains', responses: ['Rangi za poziomy przychodzą same, gdy wbijasz kolejne poziomy. Swój poziom: `/poziom` ⭐', 'Rangi eventowe kupisz w `/event sklep`, a założysz w `/eq` 🎃'] },
+  { trigger: 'jak dostać rangę', mode: 'contains', responses: ['Rangi za poziomy przychodzą same, gdy wbijasz kolejne poziomy. Swój poziom: `/poziom` ⭐', 'Biznesmena, Bogacza i Doradcę kupisz w `/shop` 🏛️'] },
   { trigger: 'jak zostać adminem', mode: 'contains', responses: STAFF },
   { trigger: 'jak zostać moderatorem', mode: 'contains', responses: STAFF },
   { trigger: 'kiedy film', mode: 'contains', responses: VIDEO },
@@ -1706,8 +1705,6 @@ export const KLUBIS_STARTER = [
   { trigger: 'kim jest pikczu', mode: 'contains', responses: [`Pikczu to youtuber od Minecrafta i szef tego serwera 😎 ${YT}`] },
   { trigger: 'tiktok pikczu', mode: 'contains', responses: SOCIALS },
   { trigger: 'insta pikczu', mode: 'contains', responses: SOCIALS },
-  { trigger: 'ip serwera', mode: 'word', responses: SMP },
-  { trigger: 'jak wejść na smp', mode: 'contains', responses: SMP },
   { trigger: 'jak zrobić donate', mode: 'contains', responses: DONATE },
   { trigger: 'kody donate', mode: 'contains', responses: DONATE },
   { trigger: 'jak puścić muzykę', mode: 'contains', responses: ['Wejdź na kanał głosowy i wpisz `/play` z nazwą piosenki albo linkiem 🎵'] },
@@ -1716,8 +1713,8 @@ export const KLUBIS_STARTER = [
   { trigger: 'jakie są komendy', mode: 'contains', responses: ['Wszystkie komendy pokaże `/komendy` 📋'] },
   { trigger: 'lista komend', mode: 'contains', responses: ['Wszystkie komendy pokaże `/komendy` 📋'] },
   { trigger: 'gdzie regulamin', mode: 'contains', responses: ['Regulamin jest na kanale z zasadami 📜 Przeczytaj go, zanim coś napiszesz!'] },
-  { trigger: 'kiedy event', mode: 'contains', responses: ['Eventy świąteczne startują same w swoje dni. Co jest w tym roku: `/event lista` 🎉'] },
-  { trigger: 'co daje boost', mode: 'contains', responses: ['Wszystko o nagrodach za boost: `/booster info` 💎'] },
+  { trigger: 'kiedy event', mode: 'contains', responses: ['O każdym evencie piszemy na kanale z eventami. Weź rolę Ping Eventy, a nic nie przegapisz ⭐'] },
+  { trigger: 'co daje boost', mode: 'contains', responses: ['1.3x zarobków i XP, więcej z `/collect`, własny nick i kolor oraz strefa Wspierających i Boosterów 🔮'] },
   { trigger: 'jak grać w wordle', mode: 'contains', responses: ['Nowe Wordle jest codziennie o północy: `/wordle` 🟩 Masz 6 prób na słowo z 5 liter.'] },
   { trigger: 'jak ustawić urodziny', mode: 'contains', responses: ['Wpisz `/urodziny ustaw`, a w swój dzień dostaniesz życzenia 🎂'] },
 ];

@@ -19,7 +19,8 @@ const { getActivitySettings } = await import('../src/services/activity.js');
 const { getGuildConfig } = await import('../src/services/config/guildConfig.js');
 const { getSelfRolePanels } = await import('../src/services/selfRoleService.js');
 const { updateWhitelistConfig } = await import('../src/services/minecraftWhitelist.js');
-const { getWelcomeConfig } = await import('../src/utils/database.js');
+const { getWelcomeConfig, updateWelcomeConfig } = await import('../src/utils/database.js');
+const { getTagData, setResponders } = await import('../src/services/tagService.js');
 const { getAnnouncer } = await import('../src/services/announcer.js');
 const { cleanUp, listLeftovers, runUpdate } = await import('../src/services/serverUpdate.js');
 const { getChatSettings } = await import('../src/services/chatEngagement.js');
@@ -48,7 +49,7 @@ function liveGuild(name, { botPermissions = [P.Administrator] } = {}) {
       name: options.name, colors: options.colors ?? { primaryColor: 0 }, permissions: permissionsOf(options.permissions), ...options.extra,
       get members() { return guild.members.cache.filter((member) => member.roles.cache.has(role.id)); },
       edit: async (change) => {
-        assert.ok(role.editable, `role ${role.name} is not editable`);
+        assert.ok(role.editable || (role.managed && !role.tags?.botId), `role ${role.name} is not editable`);
         for (const key of ['name', 'colors', 'hoist', 'mentionable']) if (key in change) role[key] = change[key];
         if ('permissions' in change) role.permissions = permissionsOf(change.permissions);
         return role;
@@ -141,8 +142,8 @@ function pikczuClub(options) {
     admin: makeRole({ name: 'admin', permissions: [P.Administrator], extra: { position: 50 } }),
     moderator: makeRole({ name: 'moderator', extra: { position: 49 } }),
     media: makeRole({ name: 'media', extra: { position: 48 } }),
-    booster: makeRole({ name: 'booster', extra: { managed: true, position: 47 } }),
-    supporter: makeRole({ name: 'Pikczu Club Member', extra: { managed: true, position: 46, tags: { integrationId: '9' } } }),
+    booster: makeRole({ name: 'booster', extra: { managed: true, editable: false, position: 47 } }), // discord.js: every managed role is "not editable"
+    supporter: makeRole({ name: 'Pikczu Club Member', extra: { managed: true, editable: false, position: 46, tags: { integrationId: '9' } } }),
     lvl10: makeRole({ name: 'LVL 10', extra: { position: 20 } }),
     human: makeRole({ name: 'człowiek', extra: { position: 5 } }),
     useless: makeRole({ name: 'fan kebaba', extra: { position: 4 } }),
@@ -405,6 +406,20 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
     data.channels.fanart = data.channels.featured;
     delete data.channels.featured;
   });
+  // Posts and answers of that version: the FAQ with the old words, taught answers with commands that are gone, a role for bots.
+  const edits = [];
+  const faqThread = (name) => ({ name, ownerId: guild.client.user.id, setName: async (next) => { edits.push(next); }, fetchStarterMessage: async () => ({ content: 'stare', edit: async ({ content }) => { edits.push(content); } }) });
+  const faq = channelNamed(guild, '❓│faq');
+  faq.posts.length = 0;
+  faq.threads.fetchActive = async () => ({ threads: new Collection([['1', faqThread('Jak zarabiać monety ❓')], ['2', faqThread('Kiedy nowy film ❓')]]) });
+  faq.threads.fetchArchived = async () => ({ threads: new Collection() });
+  await guildStore('server-rebuild').update(guild.id, (data) => { data.posts.faq = true; });
+  await setResponders(guild.id, [
+    { trigger: 'jak zarobić', mode: 'contains', responses: ['Weź `/daily`'] }, { trigger: 'ip serwera', mode: 'word', responses: ['Club SMP to prywatny serwer'] },
+    { trigger: 'kto jest szefem', mode: 'contains', responses: ['Pikczu', 'Zobacz `/profil`'] }, { trigger: 'siema', mode: 'word', responses: ['no hej'] },
+  ]);
+  const forBots = makeRole({ name: 'BOT' });
+  await updateWelcomeConfig(client, guild.id, { autoRoleBotRoleIds: [forBots.id] });
   // What the owner did since: deleted a channel and a rank, renamed a room, moved a channel away.
   const old = structuredClone((await rebuild.getRebuildState(guild.id)).channels);
   await channelNamed(guild, '💌│fanart').delete();
@@ -425,6 +440,11 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   assert.ok(channelNamed(guild, '💌│fanart') && channelNamed(guild, '💌│fanart').id !== old.fanart);
   assert.deepEqual([vip.opened[0], early.opened], [r.booster.id, undefined], 'boosters see the chat, not the early films');
 
+  assert.deepEqual([edits.length, edits[0].includes('z pingiem dla wszystkich') || edits.some((text) => text.includes('z pingiem dla wszystkich')), edits.includes('Jak zarabiać klub coinsy ❓'), faq.posts.length], [3, true, true, 8]);
+  const answers = Object.fromEntries((await getTagData(guild.id, { fresh: true })).responders.map((entry) => [entry.trigger, entry.responses]));
+  assert.ok(answers['jak zarobić'][0].includes('/collect') && !('ip serwera' in answers));
+  assert.deepEqual([answers['kto jest szefem'], answers.siema], [['Pikczu'], ['no hej']]);
+
   const order = [...guild.channels.cache.values()].filter((channel) => channel.type === ChannelType.GuildCategory).sort((a, b) => a.rawPosition - b.rawPosition).map((channel) => channel.name);
   assert.deepEqual(order.slice(0, 6), ['📊 STATYSTYKI', '📋 WAŻNE', '👑 NASZA TRÓJKA', '❓ POMOC', '💬 SPOŁECZNOŚĆ', '💰 EKONOMIA']);
   assert.equal(order.at(-1), '🛡️ EKIPA');
@@ -440,6 +460,7 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   const left = await listLeftovers(client, guild);
   assert.deepEqual(left.channels.map((entry) => entry.name).sort(), ['losowe', 'nicki', '📜 | regulamin', '🍏 | clubsmp', '🧻 | stary-kanał'].sort());
   assert.ok(left.roles.some((entry) => entry.name === 'fan kebaba' && entry.members === 1));
+  assert.ok(left.roles.every((entry) => entry.name !== 'BOT' || entry.inUse), 'the role every bot gets is in use');
   await assert.rejects(cleanUp(client, guild, { channels: [c.chat.id] }), /nie są na liście/);
   assert.ok(guild.channels.cache.has(c.chat.id));
   c.clubsmp.messages.fetch = async ({ before }) => (before ? new Collection() : new Collection([['1', { createdTimestamp: 1, author: { tag: 'pikczu' }, content: 'ip serwera', attachments: new Collection() }]]));
