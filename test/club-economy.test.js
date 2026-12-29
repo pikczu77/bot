@@ -4,7 +4,7 @@ import './helpers/env.js';
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
-import { mockChannel, mockGuild, mockInteraction, mockMember, mockRole, mockUser, replyText, snowflake } from './helpers/mock.js';
+import { mockChannel, mockGuild, mockInteraction, mockMember, mockRole, mockUser, snowflake } from './helpers/mock.js';
 import { initializeDatabase } from '../src/utils/database.js';
 import { getEconomyData, setEconomyData } from '../src/utils/economy.js';
 import { runWithTraceContext } from '../src/utils/logger.js';
@@ -19,7 +19,7 @@ import { describeGif, download, handleGifMessage, updateGifs } from '../src/serv
 import { toggleHidden } from '../src/services/club/history.js';
 import { PRIZES, buyTicket, drawLotto, getLotto, lottoView, matches, nextDraw, runLotto, updateLotto } from '../src/services/club/lotto.js';
 import { getTrap, handleTrapMessage, updateTrap } from '../src/services/club/trap.js';
-import { WORK_TAX_PERCENT, askForCode, codeOf, finishWork } from '../src/services/club/workCode.js';
+import { CLUB_JOBS, WORK_TAX_PERCENT, clubWork } from '../src/services/club/clubWork.js';
 import { buildGreetingMessage } from '../src/utils/welcome.js';
 import work from '../src/commands/Economy/work.js';
 
@@ -43,21 +43,18 @@ async function town(name) {
   return { guild, person, walletOf };
 }
 
-test('/work: a code to retype, the tax, the break; a wrong code can be typed again', async () => {
+test('/work: paid at once without any code, the tax, the break', async () => {
   const { guild, person, walletOf } = await town('Praca');
   const ola = await person('ola');
   const interaction = mockInteraction({ client, guild, channel: mockChannel(guild, 'ekonomia'), member: ola, commandName: 'work' });
   await pl(() => work.execute(interaction, {}, client));
-  assert.match(replyText(interaction), /Przepisz kod/);
-  const { code } = codeOf(guild.id, ola.id);
-  const finish = (typed) => pl(() => finishWork({ client, guildId: guild.id, user: ola.user, typed }));
-  await assert.rejects(finish('ZZZZZ'), /Zły kod/);
-  const done = await finish(` ${[...code.toLowerCase()].join(' ')} `);
+  const answer = text(interaction.replies.at(-1));
   const tax = Math.floor(200 * WORK_TAX_PERCENT / 100);
-  assert.deepEqual([done.earned, done.tax, await walletOf(ola)], [200, tax, 200 - tax]);
-  for (const part of ['Praca ukończona!', 'Kod przepisany poprawnie', 'Wypłata', 'Podatek', 'Na rękę', 'Nowe saldo', '184 monet 🪙']) assert.ok(text(done).includes(part), part);
-  await assert.rejects(finish(code), /wygasł/, 'one code, one pay');
-  await assert.rejects(pl(() => askForCode({ client, guildId: guild.id, user: ola.user })), /Odpocznij/);
+  assert.equal(await walletOf(ola), 200 - tax);
+  for (const part of ['Praca ukończona!', 'Wykonana praca', 'Wypłata', 'Podatek', 'Na rękę', 'Nowe saldo', '184 monet 🪙']) assert.ok(answer.includes(part), part);
+  assert.ok(CLUB_JOBS.some((job) => answer.includes(job)) && !/kod/i.test(answer) && !interaction.replies.at(-1).components?.length, 'nothing to type or click');
+  await assert.rejects(pl(() => clubWork({ client, guildId: guild.id, user: ola.user })), /Odpocznij/);
+  assert.equal(await walletOf(ola), 200 - tax, 'no second pay during the break');
 });
 
 test('/saldo and /topka: the look from the film, private access, history of changes', async () => {

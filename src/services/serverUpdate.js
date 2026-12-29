@@ -18,7 +18,7 @@ import { ARCHIVE_CATEGORY, CATEGORIES, CHANNELS, RETIRED_ROLE_KEYS } from '../co
 import { getStorageFilePath } from '../utils/fileStorage.js';
 import { logger } from '../utils/logger.js';
 import {
-  boosterRole, buildPlan, errorText, foldName, getRebuildState, isRebuilding, loadMembers, makeRoles, overwritesFor, postTexts, resetData, saveSnapshot, setOnboarding,
+  boosterRole, buildPlan, errorText, foldName, getRebuildState, isRebuilding, loadMembers, makeRoles, overwritesFor, postStaffTexts, postTexts, resetData, saveSnapshot, sendFiles, setOnboarding,
   setRulesScreen, supporterRoles, updateState, wireModules,
 } from './serverRebuild.js';
 
@@ -216,10 +216,85 @@ export async function sortChannels(guild, parents, ids) {
   await guild.channels.setPositions(inside.map((channel, position) => ({ channel: channel.id, position })));
 }
 
+// ---------- the look the owner saved ----------
+// Owner, 2026-12-29: "teraz jest wszystko tak jak chcę ... możesz zapisać to tak". From then on the server is the plan: an update only adds
+// channels and roles that are new in the blueprint, /bot przebuduj is off, nothing counts as left over, and /bot cofnij brings back this
+// look (without touching money and levels).
+
+/** Keys of the plan whose channel or role the owner deleted; they never come back. */
+const goneKeys = (guild, state) => {
+  const missing = (kind, cache) => [...new Set([...(state.gone?.[kind] ?? []), ...Object.entries(state[kind] ?? {}).filter(([, id]) => id && !cache.has(id)).map(([key]) => key)])];
+  return { channels: missing('channels', guild.channels.cache), roles: missing('roles', guild.roles.cache) };
+};
+const present = (ids, cache) => Object.fromEntries(Object.entries(ids ?? {}).filter(([, id]) => id && cache.has(id)));
+
+export function acceptLook(client, guild, { now = Date.now() } = {}) {
+  return alone(guild, async () => {
+    const { warnings, attempt } = collector(guild);
+    await loadMembers(guild);
+    const gone = goneKeys(guild, await getRebuildState(guild.id));
+    await updateState(guild.id, (data) => { data.gone = gone; data.channels = present(data.channels, guild.channels.cache); data.roles = present(data.roles, guild.roles.cache); });
+    const { name, files } = await saveSnapshot(client, guild, now);
+    const { channels } = await updateState(guild.id, (data) => { Object.assign(data, { firstSnapshot: data.firstSnapshot ?? data.snapshot ?? null, snapshot: name, accepted: { at: now } }); });
+    await attempt('kopia na kanale', () => sendFiles(guild, channels.backups, files.slice(0, 1), '💾 Zapisany wygląd serwera'));
+    return { snapshot: name, gone, warnings };
+  });
+}
+
+/** Lets a rebuild change the server again. */
+export const releaseLook = (guild) => updateState(guild.id, (data) => { data.accepted = null; }).then(() => ({ accepted: null }));
+
+/** What an update does on a saved server: only new pieces of the blueprint. Staff channels open for whoever sees the staff chat today. */
+async function addMissing(client, guild, state, attempt) {
+  const plan = await buildPlan(client, guild, { flags: '' });
+  const gone = goneKeys(guild, state);
+  const roles = present(state.roles, guild.roles.cache);
+  const channels = present(state.channels, guild.channels.cache);
+  const added = [];
+  for (const { spec, role } of plan.roles) {
+    if (role || roles[spec.key] || gone.roles.includes(spec.key)) continue;
+    const made = await attempt(`rola ${spec.name}`, () => guild.roles.create({ name: spec.name, colors: { primaryColor: spec.color ?? '#99aab5' }, hoist: spec.hoist === true, mentionable: false, permissions: spec.permissions.map((name) => PermissionFlagsBits[name]), reason: REASON }));
+    if (made) { roles[spec.key] = made.id; added.push(spec.name); }
+  }
+  const staffChat = guild.channels.cache.get(channels.staffChat);
+  const news = [];
+  for (const { spec, channel } of plan.channels) {
+    if (channel || channels[spec.key] || gone.channels.includes(spec.key)) continue;
+    const voice = spec.type === ChannelType.GuildVoice;
+    const near = staffChat && spec.category === 'staff' ? staffChat : null;
+    // A category the owner deleted takes its channels with it.
+    const parent = near?.parentId ?? plan.categories.find((entry) => entry.spec.key === spec.category)?.channel?.id;
+    if (!parent) continue;
+    const planned = overwritesFor(spec.access, { guild, roles, voice });
+    const list = near && spec.access.startsWith('staff')
+      ? [...near.permissionOverwrites.cache.values()].map((entry) => ({ id: entry.id, type: entry.type, allow: entry.allow.bitfield, deny: entry.deny.bitfield })) : planned;
+    // The bot itself, and the hosts of the game nights where the plan names them.
+    const extra = list === planned ? [] : planned.filter((entry) => !list.some((own) => own.id === entry.id) && [guild.members.me.id, roles[spec.access.split(':')[1]]].includes(entry.id));
+    const made = await attempt(`kanał ${spec.name}`, () => guild.channels.create({ name: spec.name, type: spec.type, parent, reason: REASON, permissionOverwrites: [...(list ?? []), ...extra], ...(voice ? {} : { topic: spec.topic }) }));
+    if (made) { channels[spec.key] = made.id; added.push(spec.name); if (near && !voice) news.push(made.id); }
+  }
+  if (news.length) {
+    await attempt('kolejność kanałów ekipy', async () => {
+      const inside = [...guild.channels.cache.values()].filter((channel) => channel.parentId === staffChat.parentId && !isVoice(channel) && !channel.isThread?.() && !news.includes(channel.id)).sort((a, b) => place(a) - place(b)).map((channel) => channel.id);
+      inside.splice(inside.indexOf(staffChat.id) + 1, 0, ...news);
+      await guild.channels.setPositions(inside.map((channel, position) => ({ channel, position })));
+    });
+  }
+  const posts = structuredClone(state.posts ?? {});
+  await postStaffTexts(guild, channels, posts, attempt);
+  await updateState(guild.id, (data) => { Object.assign(data, { gone, roles, channels, posts }); });
+  return added;
+}
+
 export function runUpdate(client, guild, { now = Date.now() } = {}) {
   return alone(guild, async () => {
     const { warnings, attempt } = collector(guild);
     await loadMembers(guild);
+    const state = structuredClone(await getRebuildState(guild.id));
+    if (state.accepted) {
+      const added = await addMissing(client, guild, state, attempt);
+      return { snapshot: state.snapshot, warnings, added };
+    }
     const { name } = await saveSnapshot(client, guild, now);
     await migrateState(guild);
     const before = structuredClone(await getRebuildState(guild.id));
@@ -265,6 +340,7 @@ const lastMessageAt = (channel) => (channel.lastMessageId ? SnowflakeUtil.timest
 
 /** Everything outside the plan. `keep` tells why something should rather stay. */
 export async function listLeftovers(client, guild) {
+  if ((await getRebuildState(guild.id)).accepted) return { channels: [], categories: [], roles: [] };
   const plan = await buildPlan(client, guild, { flags: 'ra' });
   const parentName = (channel) => guild.channels.cache.get(channel.parentId)?.name ?? null;
   const planned = new Set(plan.channels.map(({ channel }) => channel?.id));

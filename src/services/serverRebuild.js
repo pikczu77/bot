@@ -46,6 +46,7 @@ import { trapMessage, updateTrap } from './club/trap.js';
 import { getChatSettings } from './chatEngagement.js';
 import { getCountingGameConfig } from './countingGameService.js';
 import { PART_BYTES, buildBackup, getBackupSettings } from './dataBackup.js';
+import { postDuties } from './duties.js';
 import { getEconomySettings, money, updateEconomySettings } from './economySettings.js';
 import { getGuildConfig } from './config/guildConfig.js';
 import { getKlubisSettings } from './klubis.js';
@@ -80,7 +81,7 @@ export const isRebuilding = (guildId) => running.has(guildId);
 // ---------- names ----------
 
 /** "💬 | chat" -> "chat", "Ogłoszenia" -> "ogloszenia". */
-export { aliasHits, boosterRole, errorText, flagsOf, loadMembers, makeRoles, postTexts, saveSnapshot, setOnboarding, setRulesScreen, supporterRoles, updateState, wireModules };
+export { aliasHits, boosterRole, errorText, flagsOf, loadMembers, makeRoles, postStaffTexts, postTexts, saveSnapshot, sendFiles, setOnboarding, setRulesScreen, supporterRoles, updateState, wireModules };
 
 export const foldName = (name) => String(name ?? '').toLowerCase().replace(/ł/g, 'l').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, ' ').trim();
@@ -376,9 +377,10 @@ export function overwritesFor(access, { guild, roles, voice = false }) {
     list.push(role(everyone, ['ViewChannel', 'AttachFiles', 'EmbedLinks']));
   } else if (access === 'counter') {
     list.push(role(everyone, ['ViewChannel'], ['Connect']));
-  } else if (access === 'staff') {
+  } else if (kind === 'staff') {
+    // staff:host = the people who run the game nights see it too.
     list.push(role(everyone, [], ['ViewChannel']));
-    for (const key of STAFF_KEYS) if (roles[key]) list.push(role(roles[key], see));
+    for (const key of [...STAFF_KEYS, ...(person ? [person] : [])]) if (roles[key]) list.push(role(roles[key], see));
   } else if (access === 'admin') {
     list.push(role(everyone, [], ['ViewChannel']));
     if (roles.admin) list.push(role(roles.admin, see));
@@ -410,6 +412,7 @@ const withChannels = (text, channels) => text.replace(/\{(\w+)\}/g, (whole, key)
  * after that a failed piece becomes a line in `warnings` and the rest goes on.
  */
 export async function runRebuild(client, guild, { flags = DEFAULT_FLAGS, by = null, onStep = async () => {}, now = Date.now() } = {}) {
+  if ((await store.get(guild.id)).accepted) throw new Error('the owner saved the look of this server, a rebuild would change it');
   if (running.has(guild.id)) throw new Error('a rebuild is already running');
   running.add(guild.id);
   const warnings = [];
@@ -608,12 +611,12 @@ async function makeChannels(client, guild, plan, roles, attempt) {
   return ids;
 }
 
-async function sendFiles(guild, channelId, files) {
+async function sendFiles(guild, channelId, files, title = '💾 Kopia sprzed przebudowy') {
   const channel = channelId ? guild.channels.cache.get(channelId) : null;
   if (!channel) throw new Error('brak kanału na kopie');
   for (const file of files) {
     if (file.buffer.length > PART_BYTES) throw new Error(`plik ${file.name} jest za duży na Discorda, kopia leży na hostingu`);
-    await channel.send({ content: `💾 Kopia sprzed przebudowy: \`${file.name}\``, files: [new AttachmentBuilder(file.buffer, { name: file.name })], allowedMentions: { parse: [] } });
+    await channel.send({ content: `${title}: \`${file.name}\``, files: [new AttachmentBuilder(file.buffer, { name: file.name })], allowedMentions: { parse: [] } });
   }
 }
 
@@ -804,8 +807,19 @@ async function postTexts(guild, { channels: c, before, attempt }) {
       posts.trap = true;
     });
   }
+  await postStaffTexts(guild, c, posts, attempt);
   posts.boosts = true;
   await updateState(guild.id, (data) => { data.posts = posts; });
+}
+
+/** The board of duties and the first message on every staff channel that has one. `posts` remembers what is there. */
+async function postStaffTexts(guild, c, posts, attempt) {
+  posts.staff ??= {};
+  if (c.duties && !posts.staff.duties) await attempt('kto za co', async () => { await postDuties(guild, c.duties); posts.staff.duties = true; });
+  for (const { key, intro } of CHANNELS) {
+    const channel = intro && !posts.staff[key] ? guild.channels.cache.get(c[key]) : null;
+    if (channel) await attempt(`tekst na ${channel.name}`, async () => { await channel.send({ embeds: [embedOf({ title: intro.title, description: withChannels(intro.text, c), color: '#2ecc71' })] }); posts.staff[key] = true; });
+  }
 }
 
 /** Tries each shape until Discord takes one. Throws the first refusal, which says the most. */
@@ -937,7 +951,8 @@ export async function restoreOg(member) {
  * Back to the snapshot: channels get their old name, place and permissions, deleted categories and roles are made again
  * (with new IDs) and handed to their old members, balances and levels return. What the rebuild created stays: it may hold messages by now.
  */
-export async function undoRebuild(client, guild, name, { onStep = async () => {} } = {}) {
+/** `look`: only roles and channels as the owner saved them; money, levels, settings and the work in the background go on. */
+export async function undoRebuild(client, guild, name, { look = false, onStep = async () => {} } = {}) {
   if (running.has(guild.id)) throw new Error('a rebuild is already running');
   const snapshot = await loadSnapshot(name);
   if (snapshot.guildId !== guild.id) throw new Error('the snapshot belongs to another server');
@@ -945,24 +960,35 @@ export async function undoRebuild(client, guild, name, { onStep = async () => {}
   const warnings = [];
   const attempt = async (what, run) => { try { return await run(); } catch (error) { warnings.push(`${what}: ${errorText(error)}`); return null; } };
   try {
-    ogStops.add(guild.id);
-    await ogRuns.get(guild.id);
-    await updateState(guild.id, (data) => { data.status = 'undone'; if (data.og) data.og.status = 'stopped'; });
-    await updateActivitySettings(guild.id, (data) => { data.enabled = false; });
+    if (!look) {
+      ogStops.add(guild.id);
+      await ogRuns.get(guild.id);
+      await updateState(guild.id, (data) => { data.status = 'undone'; if (data.og) data.og.status = 'stopped'; });
+      await updateActivitySettings(guild.id, (data) => { data.enabled = false; });
+    }
     await loadMembers(guild);
 
     await onStep('🎭 Przywracam role');
     const idMap = new Map([[guild.id, guild.id]]);
     const remade = [];
+    const giveBack = async () => {
+      await onStep('👥 Oddaję ludziom usunięte role');
+      for (const { made, old } of remade) {
+        for (const id of old.members) {
+          const member = guild.members.cache.get(id);
+          if (member) await attempt(`rola ${old.name} dla ${id}`, () => member.roles.add(made.id, 'Cofnięcie przebudowy'));
+        }
+      }
+    };
     await attempt('uprawnienia @everyone', () => guild.roles.everyone.setPermissions(BigInt(snapshot.everyone), 'Cofnięcie przebudowy'));
     for (const old of [...snapshot.roles].sort((a, b) => b.position - a.position)) {
-      const look = { name: old.name, colors: { primaryColor: old.color }, hoist: old.hoist, mentionable: old.mentionable, permissions: BigInt(old.permissions), reason: 'Cofnięcie przebudowy' };
+      const change = { name: old.name, colors: { primaryColor: old.color }, hoist: old.hoist, mentionable: old.mentionable, permissions: BigInt(old.permissions), reason: 'Cofnięcie przebudowy' };
       const role = guild.roles.cache.get(old.id);
       idMap.set(old.id, old.id);
       if (role) {
-        if (role.editable && !role.managed) await attempt(`rola ${old.name}`, () => role.edit(look));
+        if (look ? canEdit(guild, role) : role.editable && !role.managed) await attempt(`rola ${old.name}`, () => role.edit(change));
       } else if (!old.managed) {
-        const made = await attempt(`rola ${old.name}`, () => guild.roles.create(look));
+        const made = await attempt(`rola ${old.name}`, () => guild.roles.create(change));
         if (made) { idMap.set(old.id, made.id); remade.push({ made, old }); }
       }
     }
@@ -982,10 +1008,21 @@ export async function undoRebuild(client, guild, name, { onStep = async () => {}
       else if (isCategory) {
         const made = await attempt(`kategoria ${old.name}`, () => guild.channels.create({ ...options, type: old.type }));
         if (made) idMap.set(old.id, made.id);
+      } else if (look && !/^ticket-/.test(old.name)) {
+        // The channel comes back empty: Discord keeps no messages of a deleted one.
+        const made = await attempt(`kanał ${old.name}`, () => guild.channels.create({ ...options, type: old.type }));
+        if (made) idMap.set(old.id, made.id);
       }
     }
     await attempt('kolejność kanałów', () => guild.channels.setPositions(snapshot.channels.filter((old) => guild.channels.cache.has(idMap.get(old.id) ?? '')).map((old) => ({ channel: idMap.get(old.id), position: old.position }))));
 
+    if (look) {
+      const order = snapshot.roles.map((old) => ({ role: guild.roles.cache.get(idMap.get(old.id) ?? ''), position: old.position })).filter(({ role }) => canEdit(guild, role)).sort((a, b) => a.position - b.position);
+      await attempt('kolejność ról', () => guild.roles.setPositions(order.map(({ role }, index) => ({ role: role.id, position: index + 1 }))));
+      await updateState(guild.id, (data) => { for (const part of [data.roles, data.channels]) for (const [key, id] of Object.entries(part ?? {})) if (idMap.has(id)) part[key] = idMap.get(id); });
+      await giveBack();
+      return { warnings, roles: remade.length };
+    }
     await onStep('💰 Przywracam pieniądze i poziomy');
     for (const [key, value] of Object.entries(snapshot.data ?? {})) await client.db.set(key, value);
 
@@ -1000,13 +1037,7 @@ export async function undoRebuild(client, guild, name, { onStep = async () => {}
     await updateEconomySettings(guild.id, () => {});
     await getAutomodConfig(guild.id, { fresh: true });
 
-    await onStep('👥 Oddaję ludziom usunięte role');
-    for (const { made, old } of remade) {
-      for (const id of old.members) {
-        const member = guild.members.cache.get(id);
-        if (member) await attempt(`rola ${old.name} dla ${id}`, () => member.roles.add(made.id, 'Cofnięcie przebudowy'));
-      }
-    }
+    await giveBack();
     return { warnings, roles: remade.length };
   } finally {
     running.delete(guild.id);

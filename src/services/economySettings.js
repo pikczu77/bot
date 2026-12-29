@@ -69,7 +69,7 @@ export const ECONOMY_DEFAULTS = Object.freeze({
   },
   // /collect: the best paying role counts, bonus roles add percent. Filled by /bot przebuduj, like the two below.
   income: { roles: [], bonuses: [], autoRoleId: null, earnings: [] },
-  // /work with a code to retype instead of job contracts (services/club/workCode.js).
+  // The club economy is on: /work pays at once instead of job contracts (services/club/clubWork.js), see also isClubEconomy.
   workCode: false,
   // /shop (services/club/clubShop.js): roles { business, rich, advisor }; colorBelow = nick colours go right under this role.
   clubShop: { roles: {}, colorBelow: null, colorRoles: [] },

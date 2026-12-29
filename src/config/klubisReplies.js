@@ -1671,7 +1671,7 @@ export const KLUBIS_SKILLS = [
 const YT = '<https://youtube.com/@Pikczu77>';
 const EARN = [
   'Najprościej: `/work` co godzinę i `/collect` raz dziennie 💚',
-  'Przepisz kod w `/work`, odbierz `/collect`, a potem weź `/wyzwanie`. Wszystko o zarabianiu pokaże `/komendy` 📖',
+  'Idź do `/work`, odbierz `/collect`, a potem weź `/wyzwanie`. Wszystko o zarabianiu pokaże `/komendy` 📖',
 ];
 const LEVEL = [
   'Pisz na czacie i siedź na kanałach głosowych, XP leci samo ⭐ Swój poziom sprawdzisz w `/poziom`.',

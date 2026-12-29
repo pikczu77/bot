@@ -155,7 +155,7 @@ change you make, so the next session knows what was done and why.
 - A rerun finds its pieces by saved id, then exact name, then `aliases`. Two roles must never fold to the same name (a test checks it): "Pikczu" is a rank, "Ping Pikczu" a ping.
 - Activity (`src/services/activity.js`, `/aktywni`): message 3 points, voice minute 1; Monday 18:00 the best three get role, money, x2 XP; channels "Król dnia" and
   "Zielony" (newest member); the role "Najbogatszy" once a day. `/wyzwanie`: `src/services/challenge.js`.
-- The club economy (`src/services/club/`, look in `look.js`), copied from the owner's film "1 do 1", Polish only, no `t`: `/work` with a code (`workCode.js`, on when
+- The club economy (`src/services/club/`, look in `look.js`), copied from the owner's film "1 do 1", Polish only, no `t`: `/work` paid at once (`clubWork.js`, on when
   `settings.workCode`; job contracts otherwise), `/saldo` = `/balans` = `/hajs` and `/topka`, `/topkasa` (`account.js`, `history.js`), `/lotto` (`lotto.js`, 18:00), `/crypto`
   (`crypto.js`, real prices from CoinGecko, no price = no trade), `/shop` with stock and time (`clubShop.js`, `tempRoles.js`; tools stay in `/sklep`), `/kolor`, GIF archive
   (`gifs.js`), spam trap (`trap.js`, closed until the owner opens the channel). `/collect`, `/autocollect`: `src/services/roleIncome.js`. Buttons, forms and menus: the
@@ -1049,3 +1049,10 @@ change you make, so the next session knows what was done and why.
   - **Supporters' category** (owner: "tylko dla boosterów i faktycznych wspierających"): `limitZone` in `serverUpdate.js`, part of every update, or alone with `{ action: 'zone' }`. `GET .../rebuild` lists
     under `zone` who sees each channel and who would lose it.
   - **Economy reset** (owner: "Zresetuj wszystkim konta bankowe, zresetuj wszystko, co mają w swoim ekwipunku"): `{ action: 'economy' }`, snapshot first, levels stay. /saldo is "KONTO BANKOWE KLUBU".
+  - **The owner's look is saved** ("teraz jest wszystko tak jak chcę ... możesz zapisać to tak"): `{ action: 'accept' }` = `acceptLook` in `serverUpdate.js`. From then on the server is the plan, not the
+    blueprint: `runUpdate` only adds pieces that are new in the blueprint, `/bot przebuduj` is off, nothing counts as left over and `/bot cofnij` brings back the saved look without touching money,
+    levels or settings. NEVER change names, order, colours or rights of what is there. After adding something, accept again so the copy holds it. `{ action: 'release' }` ends this.
+  - **Staff channels** (owner: "więcej kanałów dla administracji ... żeby było wiadomo, kto robi game nights"): kto-za-co (board with buttons, `services/duties.js`), plan-gamenights, plan-eventów, zadania,
+    sprawy, nieobecności, Narada ekipy. They copy the rights of the staff chat; the hosts of the game nights also see the two plans.
+  - **/work without a code** (owner: "Totalnie bez sensu, że trzeba wpisać kod, żeby odebrać pieniądze"). Do not bring it back, although the film has it.
+  - Announcements skip a text that names a deleted channel (`leadsSomewhere` in `announcer.js`).

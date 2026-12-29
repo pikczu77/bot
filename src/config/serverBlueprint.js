@@ -212,8 +212,17 @@ export const CATEGORIES = Object.freeze([
     key: 'staff', name: '🛡️ EKIPA', aliases: ['administracja', 'ekipa', 'admin', 'moderacja', 'staff'], staff: true,
     channels: [
       { key: 'staffChat', name: '🛡️│ekipa-chat', type: GuildText, aliases: ['ekipa chat', 'admin chat', 'administracja', 'mod chat', 'czat administracji'], access: 'staff', topic: 'Rozmowy ekipy' },
+      // Owner, 2026-12-29: "więcej kanałów dla administracji ... żeby było wiadomo, kto robi game nights". They open for whoever sees the staff
+      // chat; `intro` is the first message. The board on #kto-za-co is services/duties.js.
+      { key: 'duties', name: '📌│kto-za-co', type: GuildText, aliases: ['kto za co'], access: 'staff', topic: 'Kto za co odpowiada. Kliknij to, czym się zajmujesz 📌' },
+      { key: 'planNights', name: '🌙│plan-gamenights', type: GuildText, aliases: ['plan gamenights'], access: 'staff:host', topic: 'Kto prowadzi GameNight, kiedy i w co gramy 🌙', intro: { title: '🌙 Plan GameNights', text: 'Wpisz tu każdy GameNight, zanim ogłosisz go na {gamenights}:\n```\nData i godzina:\nGra:\nProwadzi:\nPomaga:\n```' } },
+      { key: 'planEvents', name: '⭐│plan-eventów', type: GuildText, aliases: ['plan eventow'], access: 'staff:host', topic: 'Eventy i giveaway: kto robi, kiedy i co do wygrania ⭐', intro: { title: '⭐ Plan eventów i giveaway', text: 'Wpisz tu każdy event i giveaway, zanim trafi na {events} albo {giveaway}:\n```\nData i godzina:\nCo robimy:\nProwadzi:\nNagroda:\n```' } },
+      { key: 'tasks', name: '📝│zadania', type: GuildText, aliases: ['zadania'], access: 'staff', topic: 'Rzeczy do zrobienia. Jedna wiadomość = jedno zadanie 📝', intro: { title: '📝 Zadania', text: 'Jedna wiadomość = jedno zadanie.\n\n👀 = robię to\n✅ = gotowe' } },
+      { key: 'cases', name: '🚨│sprawy', type: GuildText, aliases: ['sprawy'], access: 'staff', topic: 'Trudne sprawy, które decydujemy razem 🚨', intro: { title: '🚨 Sprawy', text: 'Nie wiesz, co zrobić z jakąś osobą? Opisz to tutaj:\n```\nKto:\nCo zrobił(a):\nDowód (screen albo link):\nCo proponujesz:\n```' } },
+      { key: 'absences', name: '🏖️│nieobecności', type: GuildText, aliases: ['nieobecnosci', 'urlopy'], access: 'staff', topic: 'Kogo nie będzie i kto go zastępuje 🏖️', intro: { title: '🏖️ Nieobecności', text: 'Nie będzie Cię kilka dni? Napisz od kiedy do kiedy i kto Cię zastępuje.' } },
       { key: 'logs', name: '📜│logi', type: GuildText, aliases: ['logi', 'logs', 'log'], access: 'staff', topic: 'Logi serwera, automoda i ticketów' },
       { key: 'backups', name: '💾│kopie', type: GuildText, aliases: ['kopie', 'kopia danych', 'backup'], access: 'admin', topic: 'Codzienna kopia danych bota. Nie kasuj.' },
+      { key: 'staffVoice', name: '🔒 Narada ekipy', type: GuildVoice, aliases: ['narada ekipy'], access: 'staff' },
     ],
   },
 ]);
@@ -314,7 +323,7 @@ export const TICKET_PANEL = Object.freeze({
 });
 
 /** Bump after a change of FAQ or of the draft: the next update edits the posts (a new title: put the old one in FAQ_RENAMED). */
-export const FAQ_REV = 2;
+export const FAQ_REV = 3;
 export const DRAFT_REV = 2;
 export const FAQ_RENAMED = Object.freeze({ 'Jak zarabiać klub coinsy ❓': 'Jak zarabiać monety ❓' });
 export const FAQ = Object.freeze([
@@ -323,7 +332,7 @@ export const FAQ = Object.freeze([
   { title: 'Jak wysyłać zdjęcia na czacie ❓', text: 'Zdjęcia na {chat} odblokowuje **5 poziom**, a GIF-y i linki **10 poziom**. Ranga **OG** wysyła zdjęcia od razu.\n\nNa {media}, {gifs}, {arts} i {fanart} wysyła każdy, bez poziomu. Najlepsze prace trafiają na {featured}, a wybieramy je my.' },
   { title: 'Jak działają tutaj role ❓', text: 'Role za poziomy wbijasz pisaniem i rozmową na głosowych. Pingi i gry wybierasz na {roles}. Wszystkie bonusy są na {perks}.' },
   { title: 'Co daje ranga OG ❓', text: '**OG** ma każdy, kto był na serwerze przed wielką przebudową. Już jej nie rozdajemy.\n\n• zdjęcia na czacie od razu\n• +10% do każdego `/collect`\n• 10% więcej XP' },
-  { title: 'Jak zarabiać klub coinsy ❓', text: 'Wszystko robisz na {economy}.\n\n• `/work`: przepisz kod, dostań wypłatę\n• `/collect`: raz dziennie dochód z Twojej rangi\n• `/wyzwanie`: zadanie na godzinę\n• `/lotto`: losowanie codziennie o 18:00\n• `/shop`: rangi i dodatki na czas\n\nPełny poradnik: {guide}' },
+  { title: 'Jak zarabiać klub coinsy ❓', text: 'Wszystko robisz na {economy}.\n\n• `/work`: praca co godzinę, wypłata od razu\n• `/collect`: raz dziennie dochód z Twojej rangi\n• `/wyzwanie`: zadanie na godzinę\n• `/lotto`: losowanie codziennie o 18:00\n• `/shop`: rangi i dodatki na czas\n\nPełny poradnik: {guide}' },
   { title: 'Kim są Aktywni Tygodnia ❓', text: 'W każdy poniedziałek o 18:00 nagradzamy trzy najaktywniejsze osoby: ranga, klub coinsy i XP x2. Swoje miejsce sprawdzisz przez `/aktywni`. Spam się nie liczy.' },
   { title: 'Kiedy nowy film ❓', text: 'Każdy film pojawia się od razu na {films}, z pingiem dla wszystkich. Co robi nasza trójka, sprawdzisz na {pikczu}, {wolfio} i {oski}.' },
   { title: 'Jak mogę być w ekipie ❓', text: 'Rekrutacje ogłaszamy na {news}. Aktywne osoby mają dużo większe szanse. O rangę nie prosimy na czacie ani w ticketach.' },
@@ -382,7 +391,7 @@ export const GUIDE_EMBEDS = Object.freeze([
   {
     title: '💰 Zarabianie', color: '#2ecc71',
     description: [
-      '**/work**\nPracujesz: przepisz kod i dostań wypłatę.', '**/collect**\nDochód pasywny. Raz dziennie odbierasz klub coinsy za swoją najlepszą rangę.', '**/wyzwanie**\nZadanie na godzinę, na przykład 25 wiadomości.',
+      '**/work**\nPracujesz i od razu dostajesz wypłatę.', '**/collect**\nDochód pasywny. Raz dziennie odbierasz klub coinsy za swoją najlepszą rangę.', '**/wyzwanie**\nZadanie na godzinę, na przykład 25 wiadomości.',
       '**/shop**\nSklep: rangi na czas, własny kolor nicku i mnożnik XP.', '**/pay**\nPrzelew: możesz przelać komuś klub coinsy. Podatek 20%.', '**/saldo** i **/topka**\nTwoje konto i najbogatsi członkowie.',
     ].join('\n\n'),
   },
@@ -406,7 +415,7 @@ export const GUIDE_EMBEDS = Object.freeze([
 export const AUTO_ANNOUNCEMENTS = Object.freeze({
   name: 'Klubiś ogłasza', everyDays: 2, hour: 17, color: '#2ecc71',
   texts: [
-    { title: '💰 Zarabiaj klub coinsy', text: 'Wpisz `/work` na {economy}, przepisz kod i odbierz wypłatę. A raz dziennie `/collect` daje Ci dochód z Twojej rangi.' },
+    { title: '💰 Zarabiaj klub coinsy', text: 'Wpisz `/work` na {economy}, a wypłatę dostaniesz od razu. A raz dziennie `/collect` daje Ci dochód z Twojej rangi.' },
     { title: '🎯 LOTTO o 18:00', text: 'Kup los przez `/lotto` i wpisz swój kod z 6 cyfr. Losowanie jest codziennie o 18:00 na {economy}. Trafisz kto?' },
     { title: '🔥 Aktywni Tygodnia', text: 'W każdy poniedziałek o 18:00 nagradzamy trzy najaktywniejsze osoby: ranga, klub coinsy i XP x2. Swoje miejsce sprawdzisz przez `/aktywni`.' },
     { title: '🎁 Co dostajesz za poziomy?', text: 'Od 5 poziomu wysyłasz zdjęcia, od 10 GIF-y i linki, a każda ranga daje więcej z `/collect`. Pełna lista: {perks}' },

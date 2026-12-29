@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import { EmbedBuilder } from 'discord.js';
 import { getColor } from '../config/bot.js';
+import { CHANNELS } from '../config/serverBlueprint.js';
 import { guildStore } from '../utils/featureKit.js';
 import { logger } from '../utils/logger.js';
 import { dayKey, midnightOf } from '../utils/warsawTime.js';
@@ -56,6 +57,14 @@ export async function saveAnnouncer(guildId, list, now = Date.now()) {
 
 const fill = (text, channels) => String(text ?? '').replace(/\{(\w+)\}/g, (whole, key) => (channels[key] ? `<#${channels[key]}>` : whole));
 
+const PLAN_KEYS = new Set(CHANNELS.map((spec) => spec.key));
+/** False for a text that sends people to a channel that is gone: it waits until the channel is back or the text is changed. */
+export function leadsSomewhere(guild, text, channels = {}) {
+  const words = `${text.title ?? ''} ${text.text}`;
+  return [...words.matchAll(/\{(\w+)\}/g)].every(([, key]) => !PLAN_KEYS.has(key) || guild.channels.cache.has(channels[key]))
+    && [...words.matchAll(/<#(\d+)>/g)].every(([, id]) => guild.channels.cache.has(id));
+}
+
 export function messageOf(entry, text, channels = {}) {
   const everyone = entry.ping === 'everyone';
   const role = !everyone && entry.ping && entry.ping !== 'none' ? entry.ping : null;
@@ -67,16 +76,20 @@ export function messageOf(entry, text, channels = {}) {
 /** Sends the entry now and moves it to its next text and time. Returns the message or null. */
 export async function sendEntry(guild, entry, now = Date.now()) {
   const channel = guild.channels.cache.get(entry.channelId);
-  const text = entry.texts[(entry.next ?? 0) % entry.texts.length];
+  const { channels } = await names.get(guild.id);
+  const start = entry.next ?? 0;
+  const steps = entry.texts.findIndex((_, step) => leadsSomewhere(guild, entry.texts[(start + step) % entry.texts.length], channels));
+  const text = steps < 0 ? null : entry.texts[(start + steps) % entry.texts.length];
   // Moved on before sending: a failure waits for its next time instead of trying every minute.
   await store.update(guild.id, (data) => {
     const own = data.list.find((one) => one.id === entry.id);
     if (!own) return;
-    Object.assign(own, { next: ((own.next ?? 0) + 1) % own.texts.length, lastAt: now, nextAt: nextTime(own, now, { after: true }) });
+    Object.assign(own, { next: ((own.next ?? 0) + Math.max(steps, 0) + 1) % own.texts.length, lastAt: now, nextAt: nextTime(own, now, { after: true }) });
     if (!own.everyDays) own.enabled = false;
   });
   if (!channel?.send) { logger.warn(`Announcement "${entry.name}" in guild ${guild.id}: no channel`); return null; }
-  const message = await channel.send(messageOf(entry, text, (await names.get(guild.id)).channels)).catch((error) => {
+  if (!text) { logger.warn(`Announcement "${entry.name}" in guild ${guild.id}: every text names a channel that is gone`); return null; }
+  const message = await channel.send(messageOf(entry, text, channels)).catch((error) => {
     logger.warn(`Announcement "${entry.name}" in guild ${guild.id}: ${error.message}`);
     return null;
   });

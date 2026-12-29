@@ -1,5 +1,5 @@
 // Buttons of the club economy (services/club, 2026-12-29):
-//   kod:<ownerId>                                   type the code of /work
+//   kod:<ownerId>                                   old messages of /work: the code is gone
 //   lotto:kup                                       buy a LOTTO ticket
 //   krypto:<kup|sprzedaj|odswiez>:<ownerId>:<coin>  /crypto
 //   konto:<historia|dostep>:<ownerId>               /saldo
@@ -12,7 +12,6 @@ import { cryptoView, tradeForm } from '../../../services/club/crypto.js';
 import { getGifs, gifForm } from '../../../services/club/gifs.js';
 import { toggleHidden } from '../../../services/club/history.js';
 import { ticketForm } from '../../../services/club/lotto.js';
-import { codeForm } from '../../../services/club/workCode.js';
 import { handleInteractionError } from '../../../utils/errorHandler.js';
 import { userError } from '../../../utils/featureKit.js';
 
@@ -34,7 +33,8 @@ const button = (name, { economy = true, run }) => ({
 });
 
 export default [
-  button('kod', { run: (interaction, client, [ownerId]) => { owned(interaction, ownerId); return interaction.showModal(codeForm(ownerId)); } }),
+  // Only on messages from before 2026-12-29.
+  button('kod', { run: () => { throw userError('Kodów już nie ma. Wpisz `/work`, a pieniądze dostaniesz od razu.'); } }),
   button('lotto', { run: (interaction) => interaction.showModal(ticketForm()) }),
   button('krypto', {
     run: async (interaction, client, [action, ownerId, coinId]) => {

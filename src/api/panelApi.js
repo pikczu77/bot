@@ -2116,20 +2116,22 @@ export function createPanelRouter(client) {
   router.get('/guilds/:guildId/rebuild', route(async ({ guild }) => {
     const { listLeftovers, zoneView } = await import('../services/serverUpdate.js');
     const { getRebuildState } = await import('../services/serverRebuild.js');
-    const { status, startedAt, updatedAt, warnings, og, channels, roles } = await getRebuildState(guild.id);
-    return { status, startedAt, updatedAt, warnings, og: og ? { status: og.status, given: og.given, failed: og.failed } : null, channels, roles, leftovers: await listLeftovers(client, guild), zone: await zoneView(guild), roleOrder: [...guild.roles.cache.values()].sort((a, b) => b.position - a.position).map((role) => ({ id: role.id, name: role.name, position: role.position, raw: role.rawPosition ?? null, bot: role.id === guild.members.me?.roles?.highest?.id, managed: role.managed, members: role.members?.size ?? null })) };
+    const { status, startedAt, updatedAt, warnings, og, channels, roles, accepted, gone } = await getRebuildState(guild.id);
+    return { status, accepted: accepted ?? null, gone: gone ?? null, startedAt, updatedAt, warnings, og: og ? { status: og.status, given: og.given, failed: og.failed } : null, channels, roles, leftovers: await listLeftovers(client, guild), zone: await zoneView(guild), roleOrder: [...guild.roles.cache.values()].sort((a, b) => b.position - a.position).map((role) => ({ id: role.id, name: role.name, position: role.position, raw: role.rawPosition ?? null, bot: role.id === guild.members.me?.roles?.highest?.id, managed: role.managed, members: role.members?.size ?? null })) };
   }));
   router.post('/guilds/:guildId/rebuild', route(async ({ guild, body }) => {
     if (body.confirm !== guild.id) throw new ApiError(400, 'confirm: the server ID is required');
-    const { cleanUp, closeZone, resetEconomy, runUpdate } = await import('../services/serverUpdate.js');
+    const { acceptLook, cleanUp, closeZone, releaseLook, resetEconomy, runUpdate } = await import('../services/serverUpdate.js');
     if (body.action === 'zone') return closeZone(client, guild);
     if (body.action === 'economy') return resetEconomy(client, guild);
+    if (body.action === 'accept') return acceptLook(client, guild);
+    if (body.action === 'release') return releaseLook(guild);
     if (body.action === 'update') return runUpdate(client, guild);
     if (body.action === 'cleanup') {
       const ids = (field) => stringList(body[field] ?? [], field, { max: 200, itemMax: 20, pattern: SNOWFLAKE_RE });
       return cleanUp(client, guild, { channels: ids('channels'), categories: ids('categories'), roles: ids('roles') });
     }
-    throw new ApiError(400, 'action: update, cleanup, zone or economy expected');
+    throw new ApiError(400, 'action: update, cleanup, zone, economy, accept or release expected');
   }));
 
   router.patch('/guilds/:guildId/klubis', route(({ guild, body }) => applyKlubis(guild, body)));

@@ -76,6 +76,8 @@ const confirmForm = (id, title, word) => new ModalBuilder().setCustomId(id).setT
   new TextInputBuilder().setCustomId('slowo').setLabel(t`Type ${word} to confirm`).setStyle(TextInputStyle.Short).setMaxLength(12).setRequired(true),
 ));
 
+const SAVED_LOOK = 'Wygląd serwera jest zapisany dokładnie tak, jak go ustawiłeś, a przebudowa by go zmieniła. Dlatego jest wyłączona.';
+
 /** Buttons `przebudowa:*`. */
 export async function handleRebuildButton(interaction, client, [action, value = '-', flag = '-'] = []) {
   const guild = requireOwner(interaction);
@@ -111,11 +113,13 @@ export async function handleRebuildModal(interaction, client, [action, value = '
   const onStep = (text) => show(text);
   try {
     if (undo) {
-      const { snapshot } = await getRebuildState(guild.id);
+      const { snapshot, accepted } = await getRebuildState(guild.id);
       if (!snapshot) throw userError(t('There is no copy to go back to.'));
-      const result = await undoRebuild(client, guild, snapshot, { onStep });
+      const result = await undoRebuild(client, guild, snapshot, { look: Boolean(accepted), onStep });
+      if (accepted) return show(`✅ Serwer wygląda znowu tak, jak został zapisany.${warningLines(result.warnings)}`, 'success');
       return show(t('✅ The old channels, roles, money and levels are back. New channels and roles stay: delete the ones you do not need.') + warningLines(result.warnings), 'success');
     }
+    if ((await getRebuildState(guild.id)).accepted) throw userError(SAVED_LOOK);
     const result = await runRebuild(client, guild, { flags: cleanFlags(value), by: interaction.user.id, onStep });
     const staff = result.channels.staffChat ? `<#${result.channels.staffChat}>` : t('the staff chat');
     return show(t`✅ The server is ready. OG is being given in the background; the result comes on ${staff}, together with a draft of the announcement.` + warningLines(result.warnings), 'success');
@@ -203,7 +207,8 @@ export const przebuduj = {
     const deferred = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
     if (!deferred) return;
     // A second run fixes channels and roles; it does not take people's money again unless the owner switches that on.
-    const { status } = await getRebuildState(guild.id);
+    const { status, accepted } = await getRebuildState(guild.id);
+    if (accepted) throw userError(SAVED_LOOK);
     await InteractionHelper.safeEditReply(interaction, await buildPlanView(client, guild, status === 'done' ? 'ra' : DEFAULT_FLAGS));
   }, { command: 'przebuduj' }),
 };
@@ -217,6 +222,13 @@ export const cofnij = {
     if (!deferred) return;
     const state = await getRebuildState(guild.id);
     if (!state.snapshot) throw userError(t('There is no copy to go back to.'));
+    if (state.accepted) {
+      await InteractionHelper.safeEditReply(interaction, {
+        embeds: [createEmbed({ title: '↩️ Zapisany wygląd serwera', description: `Wróci wygląd zapisany ${fullTime(state.accepted.at)}: nazwy, role, uprawnienia i kolejność. Usunięte od tego czasu kanały wrócą puste. **Pieniądze i poziomy zostają.**`, color: 'warning', footer: false })],
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`${REBUILD_ID}:cofnij`).setLabel('Przywróć zapisany wygląd').setStyle(ButtonStyle.Danger))],
+      });
+      return;
+    }
     await InteractionHelper.safeEditReply(interaction, {
       embeds: [createEmbed({
         title: t('↩️ Undo the rebuild'),

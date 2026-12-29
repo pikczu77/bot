@@ -17,7 +17,7 @@ import { buildNotification } from '../src/services/notifications/youtube.js';
 import { progressOptions, recordProgress } from '../src/services/progress.js';
 import { boostInfoMessage } from '../src/services/serverBoost.js';
 import { setNickColor, runClubShop } from '../src/services/club/clubShop.js';
-import { askForCode, codeOf, finishWork } from '../src/services/club/workCode.js';
+import { clubWork } from '../src/services/club/clubWork.js';
 import { evenMoney } from '../src/services/casino.js';
 
 const client = { guilds: { cache: new Collection() }, users: { fetch: async () => null, cache: new Collection() }, commands: new Collection() };
@@ -83,6 +83,48 @@ test('announcements: the time, the next text, pings only from the setting, once 
   assert.equal(saved[0].nextAt, first.nextAt);
 });
 
+test('an announcement never sends people to a channel that is gone', async () => {
+  const guild = mockGuild(client, 'Usunięte kanały');
+  const news = mockChannel(guild, 'ogłoszenia');
+  const chat = mockChannel(guild, 'chat');
+  const { guildStore } = await import('../src/utils/featureKit.js');
+  await guildStore('server-rebuild').update(guild.id, (data) => { data.channels = { chat: chat.id, filmIdeas: '999999999999999999' }; });
+  const only = { guilds: { cache: new Collection([[guild.id, guild]]) } };
+  const text = (words) => ({ title: '', text: words });
+  const entry = { id: 'a', name: 'x', enabled: true, channelId: news.id, ping: 'none', everyDays: 1, day: null, hour: 17, color: '#2ecc71', deleteOld: false };
+  await saveAnnouncer(guild.id, [{ ...entry, texts: [text('Pomysły na {filmIdeas}'), text('Team na {team}'), text('Pisz na {chat}, a {nawias} zostaje'), text('stary <#999999999999999999>')] }], NOON);
+  await runAnnouncer(only, NOON + 5 * HOUR);
+  await runAnnouncer(only, NOON + 29 * HOUR);
+  assert.deepEqual(news.sent.map((message) => message.embeds[0].data.description), Array(2).fill(`Pisz na <#${chat.id}>, a {nawias} zostaje`));
+  await saveAnnouncer(guild.id, [{ ...entry, texts: [text('Pomysły na {filmIdeas}')] }], NOON + 30 * HOUR);
+  await runAnnouncer(only, NOON + 80 * HOUR);
+  assert.equal(news.sent.length, 2, 'nothing left to say');
+});
+
+test('kto za co: a click signs in, a second one out, leaving the server clears it', async () => {
+  const { default: button } = await import('../src/interactions/buttons/core/duties.js');
+  const { getDuties, leaveDuties, postDuties } = await import('../src/services/duties.js');
+  const guild = mockGuild(client, 'Dyżury');
+  const channel = mockChannel(guild, 'kto-za-co');
+  await postDuties(guild, channel.id);
+  assert.equal(channel.sent.length, 1);
+  assert.equal(channel.sent[0].components.flatMap((row) => row.components).length, 8);
+  let shown = null;
+  const click = (userId, id) => button.execute({ guildId: guild.id, user: { id: userId }, update: async (payload) => { shown = payload; } }, client, [id]);
+  await click('11', 'gamenights');
+  await click('22', 'gamenights');
+  assert.match(shown.embeds[0].data.description, /GameNights\*\* · prowadzi wieczory gier\n<@11>, <@22>/);
+  assert.deepEqual(shown.allowedMentions, { parse: [] });
+  await click('11', 'gamenights');
+  assert.deepEqual((await getDuties(guild.id)).people.gamenights, ['22']);
+  shown = null;
+  await click('11', 'nieznane');
+  assert.equal(shown, null);
+  assert.equal(await leaveDuties(guild, '22'), true);
+  assert.deepEqual((await getDuties(guild.id)).people.gamenights, []);
+  assert.equal(await leaveDuties(guild, '22'), false);
+});
+
 test('boosters: 1.3x pay, the own colour while they boost, the message in the words of the film', async () => {
   const guild = mockGuild(client, 'Boosty');
   const booster = role(guild, 'Booster');
@@ -94,9 +136,7 @@ test('boosters: 1.3x pay, the own colour while they boost, the message in the wo
     data.clubShop.colorRoles = [booster.id];
   });
   const skurcz = holds(mockMember(guild, mockUser('skurcz'), { roles: [booster] }));
-  await pl(() => askForCode({ client, guildId: guild.id, user: skurcz.user }));
-  const { code } = codeOf(guild.id, skurcz.id);
-  const done = await pl(() => finishWork({ client, guildId: guild.id, user: skurcz.user, member: skurcz, typed: code }));
+  const done = await pl(() => clubWork({ client, guildId: guild.id, user: skurcz.user, member: skurcz }));
   assert.equal(done.earned, 260);
   assert.equal((await getEconomyData(client, guild.id, skurcz.id)).wallet, 260 - done.tax);
 

@@ -22,7 +22,7 @@ const { updateWhitelistConfig } = await import('../src/services/minecraftWhiteli
 const { getWelcomeConfig, updateWelcomeConfig } = await import('../src/utils/database.js');
 const { getTagData, setResponders } = await import('../src/services/tagService.js');
 const { getAnnouncer } = await import('../src/services/announcer.js');
-const { cleanUp, closeZone, listLeftovers, resetEconomy, runUpdate } = await import('../src/services/serverUpdate.js');
+const { acceptLook, cleanUp, closeZone, listLeftovers, releaseLook, resetEconomy, runUpdate } = await import('../src/services/serverUpdate.js');
 const { getChatSettings } = await import('../src/services/chatEngagement.js');
 const { runWithLocale } = await import('../src/i18n/index.js');
 const rebuild = await import('../src/services/serverRebuild.js');
@@ -511,6 +511,62 @@ test('the update: money stays, deleted things stay deleted, renamed ones keep th
   const refused = await cleanUp(client, guild, { channels: [c.old.id] });
   assert.deepEqual([refused.deleted.channels, refused.warnings.length], [[], 1]);
   assert.ok(guild.channels.cache.has(c.old.id));
+});
+
+test('a saved look: an update only adds what is new, a rebuild is off, the undo brings back this look and leaves the money', async () => {
+  const { guild, c, r, people } = pikczuClub();
+  await run(() => rebuild.runRebuild(client, guild, { flags: 'el' }));
+  await rebuild.startOg(client, guild);
+  // The staff channels are new to a server from before them; the owner changed names, order and rights, and deleted things.
+  const staffKeys = ['duties', 'planNights', 'planEvents', 'tasks', 'cases', 'absences', 'staffVoice'];
+  const { guildStore } = await import('../src/utils/featureKit.js');
+  const first = (await rebuild.getRebuildState(guild.id)).channels;
+  for (const key of staffKeys) guild.channels.cache.delete(first[key]);
+  await guildStore('server-rebuild').update(guild.id, (data) => { for (const key of staffKeys) delete data.channels[key]; data.posts.staff = {}; });
+  await channelNamed(guild, '🎁│wrapped').delete();
+  await roleNamed(guild, '💻 Developer').delete();
+  const og = roleNamed(guild, '🍏 OG');
+  og.name = 'OG';
+  const chat = guild.channels.cache.get(first.chat);
+  chat.name = 'rozmowy';
+  chat.parentId = guild.channels.cache.get(first.economy).parentId;
+  const staffChat = guild.channels.cache.get(first.staffChat);
+  staffChat.permissionOverwrites.set([{ id: guild.id, deny: [P.ViewChannel] }, { id: r.useless.id, allow: [P.ViewChannel] }]);
+
+  const saved = await run(() => acceptLook(client, guild));
+  assert.deepEqual([saved.warnings, saved.gone], [[], { channels: ['wrapped'], roles: ['developer'] }]);
+  await assert.rejects(rebuild.runRebuild(client, guild, { flags: '' }), /saved the look/);
+  assert.deepEqual(await listLeftovers(client, guild), { channels: [], categories: [], roles: [] });
+  await setEconomyData(client, guild.id, people.ola.id, { ...(await getEconomyData(client, guild.id, people.ola.id)), wallet: 555 });
+
+  const { added, warnings } = await run(() => runUpdate(client, guild));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(added, ['📌│kto-za-co', '🌙│plan-gamenights', '⭐│plan-eventów', '📝│zadania', '🚨│sprawy', '🏖️│nieobecności', '🔒 Narada ekipy']);
+  assert.deepEqual([og.name, chat.name, parentName(guild, chat)], ['OG', 'rozmowy', '💰 EKONOMIA'], 'nothing of the owner is touched');
+  assert.ok(!channelNamed(guild, '🎁│wrapped') && !roleNamed(guild, '💻 Developer'));
+  const { channels, roles } = await rebuild.getRebuildState(guild.id);
+  const entry = (key, id) => guild.channels.cache.get(channels[key]).permissionOverwrites.cache.get(id);
+  for (const key of staffKeys) {
+    assert.ok(entry(key, guild.id).deny.has(P.ViewChannel) && entry(key, r.useless.id).allow.has(P.ViewChannel) && entry(key, guild.members.me.id), `${key}: whoever sees the staff chat`);
+    assert.equal(Boolean(entry(key, roles.host)), key.startsWith('plan'), `${key}: the hosts of the game nights see the plans only`);
+  }
+  const inside = [...guild.channels.cache.values()].filter((channel) => channel.parentId === staffChat.parentId && channel.type === ChannelType.GuildText).sort((a, b) => a.rawPosition - b.rawPosition).map((channel) => channel.name);
+  assert.deepEqual(inside.slice(0, 3), ['🛡️│ekipa-chat', '📌│kto-za-co', '🌙│plan-gamenights']);
+  assert.match(JSON.stringify(guild.channels.cache.get(channels.planNights).sent[0].embeds[0]), new RegExp(`<#${channels.gamenights}>`));
+  assert.deepEqual((await run(() => runUpdate(client, guild))).added, [], 'once');
+
+  // The undo now means "as I saved it": a changed name and a deleted channel come back, the money stays.
+  chat.name = 'zepsute';
+  await guild.channels.cache.get(first.media).delete();
+  const { snapshot } = await rebuild.getRebuildState(guild.id);
+  assert.deepEqual((await run(() => rebuild.undoRebuild(client, guild, snapshot, { look: true }))).warnings, []);
+  assert.equal(chat.name, 'rozmowy');
+  assert.ok(channelNamed(guild, '📺│media') && channelNamed(guild, '📌│kto-za-co'));
+  assert.equal((await rebuild.getRebuildState(guild.id)).channels.media, channelNamed(guild, '📺│media').id);
+  assert.equal((await getEconomyData(client, guild.id, people.ola.id)).wallet, 555);
+  assert.equal((await rebuild.getRebuildState(guild.id)).status, 'done');
+  await releaseLook(guild);
+  assert.ok(!(await rebuild.getRebuildState(guild.id)).accepted && c.old);
 });
 
 test('the role list: raw numbers that are too low are numbered again by moving one role first', async () => {

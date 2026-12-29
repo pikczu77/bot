@@ -1,4 +1,4 @@
-// Forms of the club economy (services/club, 2026-12-29): kod, lotto:kup, krypto:<action>:<coin>, sklepik:kup:<item>, gif:opis.
+// Forms of the club economy (services/club, 2026-12-29): lotto:kup, krypto:<action>:<coin>, sklepik:kup:<item>, gif:opis.
 
 import { MessageFlags } from 'discord.js';
 import { getEconomyAccessDenial } from '../../../services/economySettings.js';
@@ -6,7 +6,6 @@ import { buyItem } from '../../../services/club/clubShop.js';
 import { cryptoView, trade } from '../../../services/club/crypto.js';
 import { describeGif } from '../../../services/club/gifs.js';
 import { buyTicket, lottoView } from '../../../services/club/lotto.js';
-import { finishWork } from '../../../services/club/workCode.js';
 import { handleInteractionError } from '../../../utils/errorHandler.js';
 import { userError } from '../../../utils/featureKit.js';
 
@@ -26,12 +25,6 @@ const form = (name, { economy = true, run }) => ({
 });
 
 export default [
-  form('kod', {
-    run: async (interaction, client) => {
-      const { embeds, components } = await finishWork({ client, guildId: interaction.guildId, user: interaction.user, member: interaction.member, typed: field(interaction, 'kod') });
-      return interaction.update({ embeds, components });
-    },
-  }),
   form('lotto', {
     run: async (interaction, client) => {
       const { guildId, user } = interaction;

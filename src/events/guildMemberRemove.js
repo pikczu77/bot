@@ -9,6 +9,7 @@ import { getEconomySettings } from '../services/economySettings.js';
 import { getEconomyKey } from '../utils/database.js';
 import { endMarriageOnLeave } from '../services/marriageService.js';
 import { releaseMemberOnLeave } from '../services/minecraftWhitelist.js';
+import { leaveDuties } from '../services/duties.js';
 import { rememberMember } from '../services/memberMemory.js';
 import { logger } from '../utils/logger.js';
 import { t } from '../i18n/index.js';
@@ -24,6 +25,7 @@ export default {
         // skipped by) the goodbye message below. It logs its own failures.
         releaseMemberOnLeave(guild, user.id);
         await rememberMember(member).catch((error) => logger.warn(`Roles of ${user.id} not kept: ${error.message}`));
+        await leaveDuties(guild, user.id).catch((error) => logger.warn(`Duties of ${user.id} not cleared: ${error.message}`));
 
         const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
         
