@@ -294,6 +294,8 @@ function automodView(config) {
   };
 }
 
+// The order people see: by the category first. The numbers inside one category say nothing about the others.
+const asOnDiscord = (a, b) => (a.parent?.rawPosition ?? -1) - (b.parent?.rawPosition ?? -1) || a.rawPosition - b.rawPosition;
 const feedView = (feed) => ({
   id: feed.id,
   name: feed.name,
@@ -2056,11 +2058,11 @@ export function createPanelRouter(client) {
     language: await getGuildLocale(client, guild.id),
     channels: [...guild.channels.cache.values()]
       .filter((channel) => TEXT_CHANNEL_TYPES.has(channel.type))
-      .sort((a, b) => a.rawPosition - b.rawPosition)
+      .sort(asOnDiscord)
       .map((channel) => ({ id: channel.id, name: channel.name, parent: channel.parent?.name ?? null })),
     voiceChannels: [...guild.channels.cache.values()]
       .filter((channel) => channel.type === ChannelType.GuildVoice)
-      .sort((a, b) => a.rawPosition - b.rawPosition)
+      .sort(asOnDiscord)
       .map((channel) => ({ id: channel.id, name: channel.name, parent: channel.parent?.name ?? null })),
     categories: [...guild.channels.cache.values()]
       .filter((channel) => channel.type === ChannelType.GuildCategory)

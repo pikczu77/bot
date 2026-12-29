@@ -18,7 +18,7 @@ import { ARCHIVE_CATEGORY, CATEGORIES, CHANNELS, RETIRED_ROLE_KEYS } from '../co
 import { getStorageFilePath } from '../utils/fileStorage.js';
 import { logger } from '../utils/logger.js';
 import {
-  boosterRole, buildPlan, errorText, foldName, getRebuildState, isRebuilding, loadMembers, makeRoles, overwritesFor, postStaffTexts, postTexts, resetData, saveSnapshot, sendFiles, setOnboarding,
+  boosterRole, buildPlan, errorText, foldName, getRebuildState, isRebuilding, loadMembers, makeRoles, overwritesFor, postStaffTexts, postTexts, refreshFaq, resetData, saveSnapshot, sendFiles, setOnboarding,
   setRulesScreen, supporterRoles, updateState, wireModules,
 } from './serverRebuild.js';
 
@@ -282,6 +282,7 @@ async function addMissing(client, guild, state, attempt) {
   }
   const posts = structuredClone(state.posts ?? {});
   await postStaffTexts(guild, channels, posts, attempt);
+  await refreshFaq(guild, channels, posts, attempt, { create: false });
   await updateState(guild.id, (data) => { Object.assign(data, { gone, roles, channels, posts }); });
   return added;
 }

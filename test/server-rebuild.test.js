@@ -554,6 +554,15 @@ test('a saved look: an update only adds what is new, a rebuild is off, the undo 
   assert.deepEqual(inside.slice(0, 3), ['🛡️│ekipa-chat', '📌│kto-za-co', '🌙│plan-gamenights']);
   assert.match(JSON.stringify(guild.channels.cache.get(channels.planNights).sent[0].embeds[0]), new RegExp(`<#${channels.gamenights}>`));
   assert.deepEqual((await run(() => runUpdate(client, guild))).added, [], 'once');
+  // Old words on #faq: the post that is there gets the new ones, a deleted one does not come back.
+  const faq = channelNamed(guild, '❓│faq');
+  const words = [];
+  faq.posts.length = 0;
+  faq.threads.fetchActive = async () => ({ threads: new Collection([['1', { name: 'Jak zarabiać klub coinsy ❓', ownerId: guild.client.user.id, fetchStarterMessage: async () => ({ content: 'przepisz kod', edit: async ({ content }) => { words.push(content); } }) }]]) });
+  faq.threads.fetchArchived = async () => ({ threads: new Collection() });
+  await guildStore('server-rebuild').update(guild.id, (data) => { data.posts.faq = 1; });
+  assert.deepEqual((await run(() => runUpdate(client, guild))).warnings, []);
+  assert.ok(words.length === 1 && words[0].includes('/work') && !/kod/i.test(words[0]) && faq.posts.length === 0);
 
   // The undo now means "as I saved it": a changed name and a deleted channel come back, the money stays.
   chat.name = 'zepsute';

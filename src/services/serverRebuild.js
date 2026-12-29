@@ -81,7 +81,7 @@ export const isRebuilding = (guildId) => running.has(guildId);
 // ---------- names ----------
 
 /** "💬 | chat" -> "chat", "Ogłoszenia" -> "ogloszenia". */
-export { aliasHits, boosterRole, errorText, flagsOf, loadMembers, makeRoles, postStaffTexts, postTexts, saveSnapshot, sendFiles, setOnboarding, setRulesScreen, supporterRoles, updateState, wireModules };
+export { aliasHits, boosterRole, errorText, flagsOf, loadMembers, makeRoles, postStaffTexts, postTexts, refreshFaq, saveSnapshot, sendFiles, setOnboarding, setRulesScreen, supporterRoles, updateState, wireModules };
 
 export const foldName = (name) => String(name ?? '').toLowerCase().replace(/ł/g, 'l').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, ' ').trim();
@@ -756,28 +756,7 @@ async function postTexts(guild, { channels: c, before, attempt }) {
   const guide = c.guide ? guild.channels.cache.get(c.guide) : null;
   if (guide) await attempt('poradnik', () => postEconomyGuide({ guild, channel: guide }));
 
-  const faq = c.faq ? guild.channels.cache.get(c.faq) : null;
-  if (faq && posts.faq !== FAQ_REV) {
-    await attempt('faq', async () => {
-      // An older version is on the channel: the posts keep their place and only get the new words.
-      const old = posts.faq && faq.threads?.fetchActive ? [...(await faq.threads.fetchActive()).threads.values(), ...((await faq.threads.fetchArchived().catch(() => null))?.threads.values() ?? [])] : [];
-      const mine = (title) => old.find((thread) => thread.ownerId === guild.client.user.id && (thread.name === title || thread.name === FAQ_RENAMED[title]));
-      // The newest post is on top of a forum, so the list goes in from its end.
-      for (const entry of [...FAQ].reverse()) {
-        const content = withChannels(entry.text, c);
-        const thread = mine(entry.title);
-        if (thread) {
-          const message = await thread.fetchStarterMessage().catch(() => null);
-          if (message && message.content !== content) await message.edit({ content });
-          if (thread.name !== entry.title) await thread.setName(entry.title);
-          continue;
-        }
-        if (faq.threads && faq.type === ChannelType.GuildForum) await faq.threads.create({ name: entry.title, message: { content }, reason: REASON });
-        else await faq.send({ embeds: [embedOf({ title: entry.title, description: content, color: '#2ecc71' })] });
-      }
-      posts.faq = FAQ_REV;
-    });
-  }
+  await refreshFaq(guild, c, posts, attempt);
   const staff = c.staffChat ? guild.channels.cache.get(c.staffChat) : null;
   if (staff && posts.draft !== DRAFT_REV) {
     await attempt('szkic ogłoszenia', async () => {
@@ -810,6 +789,33 @@ async function postTexts(guild, { channels: c, before, attempt }) {
   await postStaffTexts(guild, c, posts, attempt);
   posts.boosts = true;
   await updateState(guild.id, (data) => { data.posts = posts; });
+}
+
+/** The posts of #faq. `create: false` only brings the words of the posts that are there up to date: one the owner deleted stays deleted. */
+async function refreshFaq(guild, c, posts, attempt, { create = true } = {}) {
+  const faq = c.faq ? guild.channels.cache.get(c.faq) : null;
+  if (faq && posts.faq !== FAQ_REV) {
+    await attempt('faq', async () => {
+      // An older version is on the channel: the posts keep their place and only get the new words.
+      const old = posts.faq && faq.threads?.fetchActive ? [...(await faq.threads.fetchActive()).threads.values(), ...((await faq.threads.fetchArchived().catch(() => null))?.threads.values() ?? [])] : [];
+      const mine = (title) => old.find((thread) => thread.ownerId === guild.client.user.id && (thread.name === title || thread.name === FAQ_RENAMED[title]));
+      // The newest post is on top of a forum, so the list goes in from its end.
+      for (const entry of [...FAQ].reverse()) {
+        const content = withChannels(entry.text, c);
+        const thread = mine(entry.title);
+        if (thread) {
+          const message = await thread.fetchStarterMessage().catch(() => null);
+          if (message && message.content !== content) await message.edit({ content });
+          if (thread.name !== entry.title) await thread.setName(entry.title);
+          continue;
+        }
+        if (!create) continue;
+        if (faq.threads && faq.type === ChannelType.GuildForum) await faq.threads.create({ name: entry.title, message: { content }, reason: REASON });
+        else await faq.send({ embeds: [embedOf({ title: entry.title, description: content, color: '#2ecc71' })] });
+      }
+      posts.faq = FAQ_REV;
+    });
+  }
 }
 
 /** The board of duties and the first message on every staff channel that has one. `posts` remembers what is there. */
