@@ -11,12 +11,12 @@ import { boostUntil } from '../src/services/boosts.js';
 import { updateEconomySettings } from '../src/services/economySettings.js';
 import { GAP_MS, PRIZES, getActivity, noteMessage, ranking, tickActivity, updateActivitySettings, weekRanking } from '../src/services/activity.js';
 import { CHALLENGE_MS, CHALLENGES, challengeEmbed, currentChallenge, noteChallengeMessage, openChallenge } from '../src/services/challenge.js';
-import { collectIncome } from '../src/services/roleIncome.js';
+import { autoUsers, collectIncome, runAutoCollect, toggleAutoCollect } from '../src/services/roleIncome.js';
 import { userError } from '../src/utils/featureKit.js';
 import featureMessages from '../src/events/featureMessages.js';
 import aktywni from '../src/commands/Leveling/aktywni.js';
 import wyzwanie from '../src/commands/Economy/wyzwanie.js';
-import zbierz from '../src/commands/Economy/zbierz.js';
+import collectCommand from '../src/commands/Economy/collect.js';
 
 const client = { guilds: { cache: new Collection() }, users: { fetch: async () => null, cache: new Collection() }, commands: new Collection() };
 before(async () => { client.db = (await initializeDatabase()).db; });
@@ -148,27 +148,36 @@ test('commands do not count, a chat message reaches the challenge through the ev
   assert.equal(entry.done, 1);
 });
 
-test('/zbierz: every paying role adds up, then the break', async () => {
+test('/collect: the best role pays once a day, bonus roles add percent; /autocollect needs its rank', async () => {
   const guild = mockGuild(client, 'Zbieranie');
   const chat = mockChannel(guild, 'ekonomia');
-  const level = mockRole(guild, 'LVL 10');
-  const og = mockRole(guild, 'OG');
+  const [level, og, business] = ['LVL 10', 'OG', 'Biznesmen'].map((name) => mockRole(guild, name));
   const ola = mockMember(guild, mockUser('ola'), { roles: [level, og] });
   const jan = mockMember(guild, mockUser('jan'));
-  const collect = (member, now) => inPolish(() => collectIncome({ client, guild, member, userError, now }));
-  await assert.rejects(collect(ola, NOON), /nie jest jeszcze ustawione/);
-  await updateEconomySettings(guild.id, (data) => { data.income = { roles: [{ roleId: og.id, amount: 400 }, { roleId: level.id, amount: 600 }] }; });
+  const collect = (member, now) => inPolish(() => collectIncome({ client, guild, member, now }));
+  await assert.rejects(collect(ola, NOON), /nie jest jeszcze ustawiony/);
+  await updateEconomySettings(guild.id, (data) => { data.income = { roles: [{ roleId: og.id, amount: 60 }, { roleId: level.id, amount: 100 }], bonuses: [{ roleId: og.id, percent: 10 }], autoRoleId: business.id }; });
   const first = await collect(ola, NOON);
-  assert.deepEqual([first.total, first.lines.map((line) => line.amount)], [1000, [600, 400]]);
-  await assert.rejects(collect(ola, NOON + HOUR), /Już zebrane/);
-  assert.equal((await collect(ola, NOON + 6 * HOUR)).total, 1000);
-  await assert.rejects(collect(jan, NOON), /3 poziomie/);
-  const interaction = mockInteraction({ client, guild, channel: chat, member: ola, commandName: 'zbierz' });
+  assert.deepEqual([first.role.id, first.base, first.percent, first.total], [level.id, 100, 10, 110]);
+  await assert.rejects(collect(ola, NOON + 23 * HOUR), /już odebrany/);
+  assert.equal((await collect(ola, NOON + 24 * HOUR)).total, 110);
+  await assert.rejects(collect(jan, NOON), /Żadna z Twoich ról/);
+
+  await assert.rejects(toggleAutoCollect(guild, ola), /Automat jest dla rangi/);
+  ola.roles.cache.set(business.id, business);
+  assert.equal(await toggleAutoCollect(guild, ola), true);
+  const before = (await getEconomyData(client, guild.id, ola.id)).wallet;
+  const only = { ...client, guilds: { cache: new Collection([[guild.id, guild]]) } };
+  await inPolish(() => runAutoCollect(only, NOON + 48 * HOUR));
+  assert.equal((await getEconomyData(client, guild.id, ola.id)).wallet, before + 110);
+  ola.roles.cache.delete(business.id);
+  await inPolish(() => runAutoCollect(only, NOON + 72 * HOUR));
+  assert.deepEqual(await autoUsers(guild.id), [], 'without the rank it is off');
+
   jan.roles.cache.set(og.id, og);
-  interaction.member = jan;
-  interaction.user = jan.user;
-  await inPolish(() => zbierz.execute(interaction, {}, client));
-  assert.match(replyText(interaction), /Razem: \*\*/);
+  const interaction = mockInteraction({ client, guild, channel: chat, member: jan, commandName: 'collect' });
+  await inPolish(() => collectCommand.execute(interaction, {}, client));
+  assert.match(replyText(interaction), /Dochód pasywny odebrany/);
 });
 
 test('a level-up on the picked level channel carries a picture; on the chat it is text only', async () => {

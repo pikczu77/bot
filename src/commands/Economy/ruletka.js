@@ -1,5 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { successEmbed, warningEmbed, formatDuration } from '../../utils/embeds.js';
+import { formatDuration } from '../../utils/embeds.js';
+import { GREEN, RED, authorOf, clubEmbed } from '../../services/club/look.js';
 import { withErrorHandling, createError, ErrorTypes } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { progressEmbeds } from '../../services/progress.js';
@@ -7,10 +8,13 @@ import { t, tr } from '../../i18n/index.js';
 import { money } from '../../services/economySettings.js';
 import { ROULETTE_BETS, chanceLine, luckLines, playRound, rouletteColor, spinRoulette } from '../../services/casino.js';
 
-// European roulette: colours, even/odd, halves and dozens, zero or one number.
-export default {
+const COLOURS = { '🔴': ['🟥', 'Czerwone'], '⚫': ['⬛', 'Czarne'], '🟢': ['🟩', 'Zielone'] };
+const KINDS = { czerwone: 'Kolor', czarne: 'Kolor', zielone: 'Kolor', parzyste: 'Parzystość', nieparzyste: 'Parzystość', liczba: 'Dokładny numer' };
+
+// European roulette: colours, even/odd, halves and dozens, zero or one number. /ruletka and /roulette are the same.
+export const rouletteCommand = (commandName) => ({
     data: new SlashCommandBuilder()
-        .setName('ruletka')
+        .setName(commandName)
         .setDescription('Roulette - bet on a colour, a range or a number')
         .addIntegerOption(option =>
             option
@@ -71,16 +75,23 @@ export default {
             return { ...spin, payout, events: { casinoWin: spin.win ? 1 : 0, casinoPayout: payout, rouletteNumber: spin.win && spin.bet.payout === 36 ? 1 : 0 } };
         });
 
-        const target = betId === 'liczba' ? t`number ${number}` : tr(round.bet.name);
-        const ball = t`🎡 The ball lands on **${round.result} ${rouletteColor(round.result)}**. Your bet: **${target}**.`;
-        const embed = round.win
-            ? successEmbed(t('🎉 Roulette - you won!'), `${ball}\n\n${t`You get **${money(guildId, round.payout)}** (x${round.bet.payout}).`}${luckLines(round.luck)}`)
-            : warningEmbed(t('💔 Roulette - you lost'), `${ball}\n\n${t`Your **${money(guildId, bet)}** stays at the table.`}${luckLines(round.luck)}`);
-
-        embed
-            .addFields({ name: t("New Cash Balance"), value: money(guildId, round.userData.wallet), inline: true })
-            .setFooter({ text: `${chanceLine(round.base, round.chance, round.luck)}\n${t`Next game in ${formatDuration(round.cooldown)}.`}` });
+        const target = betId === 'liczba' ? String(number) : tr(round.bet.name);
+        const [square, colour] = COLOURS[rouletteColor(round.result)];
+        const embed = clubEmbed({
+            author: authorOf(interaction.user, `${interaction.user.username} zagrał w ruletkę`),
+            title: '🎡 Ruletka',
+            description: `${round.win ? 'Koło się uśmiechnęło. Prawdziwe szczęście.' : 'Tym razem ruletka zabrała wszystko.'}${luckLines(round.luck)}`,
+            color: round.win ? GREEN : RED,
+            fields: [
+                ['Rodzaj zakładu', KINDS[betId] ?? 'Przedział'], ['Twój wybór', target], ['Wynik koła', `${square} ${round.result} (${colour})`],
+                ['Stawka', money(guildId, bet)], ['Wypłata', money(guildId, round.payout)], ['Saldo po', money(guildId, round.userData.wallet)],
+                ['Informacja', `Ten zakład płaci ${round.bet.payout}x przy trafieniu. Zielony oznacza trafienie w 0.`, false],
+            ],
+            footer: `Ruletka • 0-36, kolory i dokładny numer\n${chanceLine(round.base, round.chance, round.luck)}\n${t`Next game in ${formatDuration(round.cooldown)}.`}`,
+        });
 
         await InteractionHelper.safeEditReply(interaction, { embeds: [embed, ...progressEmbeds(round.progress, guildId)] });
-    }, { command: 'ruletka' })
-};
+    }, { command: commandName }),
+});
+
+export default rouletteCommand('ruletka');

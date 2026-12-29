@@ -19,9 +19,9 @@ import { recordProgress } from './progress.js';
 export const CHALLENGE_MS = 60 * 60_000;
 const SAVE_EVERY = 5;
 export const CHALLENGES = Object.freeze([
-  { kind: 'messages', goal: 25, reward: 3_000, text: (goal) => t`Write **${goal}** messages on the chats.` },
-  { kind: 'replies', goal: 12, reward: 3_000, text: (goal) => t`Reply to other people **${goal}** times.` },
-  { kind: 'people', goal: 5, reward: 3_500, text: (goal) => t`Reply to **${goal}** different people.` },
+  { kind: 'messages', goal: 25, reward: 400, text: (goal) => t`Write **${goal}** messages on the chats.` },
+  { kind: 'replies', goal: 12, reward: 400, text: (goal) => t`Reply to other people **${goal}** times.` },
+  { kind: 'people', goal: 5, reward: 500, text: (goal) => t`Reply to **${goal}** different people.` },
 ]);
 export const challengeOf = (kind) => CHALLENGES.find((entry) => entry.kind === kind) ?? CHALLENGES[0];
 

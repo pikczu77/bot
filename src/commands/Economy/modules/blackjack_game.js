@@ -3,7 +3,7 @@
 // src/services/blackjack.js.
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { createEmbed } from '../../../utils/embeds.js';
+import { BLUE, GREEN, clubEmbed } from '../../../services/club/look.js';
 import { getEconomyData, setEconomyData } from '../../../utils/economy.js';
 import { createError, ErrorTypes } from '../../../utils/errorHandler.js';
 import { getEconomySettings, money } from '../../../services/economySettings.js';
@@ -26,11 +26,11 @@ const gameLuck = (game) => ({
   total: game.luck?.total ?? 0,
 });
 
-const RESULT_TITLES = {
-  blackjack: () => t('🃏 Blackjack! You won'),
-  win: () => t('🃏 Blackjack - you won'),
-  push: () => t('🃏 Blackjack - draw'),
-  lose: () => t('🃏 Blackjack - you lost'),
+const RESULTS = {
+  blackjack: { title: '🃏 BLACKJACK!', text: 'Blackjack! Wypłata 3:2.', color: GREEN },
+  win: { title: '✅ WYGRANA', text: 'Masz wyższą sumę niż krupier.', color: GREEN },
+  push: { title: '🔵 REMIS', text: 'Remis. Stawka wraca do Ciebie.', color: BLUE },
+  lose: { title: '❌ PRZEGRANA', text: 'Krupier ma wyższą sumę.', color: BLUE },
 };
 
 function buildView({ guildId, user, userData, game, result = null, notice = '' }) {
@@ -39,16 +39,12 @@ function buildView({ guildId, user, userData, game, result = null, notice = '' }
   const dealer = handValue(game.dealer);
   const luck = gameLuck(game);
 
-  const lines = [notice, t`Bet: **${money(guildId, game.bet)}**${game.doubled ? t(' (doubled)') : ''}`];
+  const lines = [notice];
   if (game.saves > 0) lines.push(t`🍀 Luck saved you from busting ${game.saves}x.`);
   if (result) {
-    const text = {
-      blackjack: t`Blackjack! You get **${money(guildId, result.payout)}** (3:2).`,
-      win: t`You get **${money(guildId, result.payout)}**.`,
-      push: t`Your bet of **${money(guildId, result.payout)}** comes back.`,
-      lose: player.total > 21 ? t`Bust - over 21. You lost **${money(guildId, game.bet)}**.` : t`The dealer wins. You lost **${money(guildId, game.bet)}**.`,
-    }[result.outcome];
-    lines.push(`**${text}**`);
+    const { title, text } = RESULTS[result.outcome];
+    const reason = result.outcome === 'lose' && player.total > 21 ? 'Przekroczyłeś 21.' : result.outcome === 'win' && dealer.total > 21 ? 'Krupier przekroczył 21.' : text;
+    lines.unshift(`# ${title}`, reason);
   }
 
   let footer;
@@ -62,28 +58,28 @@ function buildView({ guildId, user, userData, game, result = null, notice = '' }
   }
   if (luck.total > 0) footer += t`\n🍀 Luck +${luck.total}%: chance that a busting card is swapped`;
 
-  const embed = createEmbed({
-    title: playing ? t('🃏 Blackjack') : RESULT_TITLES[result.outcome](),
+  const balance = result ? result.payout - game.bet : 0;
+  const embed = clubEmbed({
+    title: '🃏 Blackjack',
     description: lines.filter(Boolean).join('\n') + luckLines(luck),
-    color: playing ? 'primary' : result.outcome === 'lose' ? 'error' : result.outcome === 'push' ? 'warning' : 'success',
+    color: playing ? BLUE : RESULTS[result.outcome].color,
     fields: [
-      { name: t`You - ${player.total}`, value: showHand(game.player), inline: true },
-      playing
-        ? { name: t`Dealer - ${handValue([game.dealer[0]]).total}`, value: `${showHand([game.dealer[0]])} \`❓\``, inline: true }
-        : { name: t`Dealer - ${dealer.total > 21 ? t('bust') : dealer.total}`, value: showHand(game.dealer), inline: true },
-      { name: t("New Cash Balance"), value: money(guildId, userData.wallet || 0), inline: false },
+      ['Twoje karty', `${showHand(game.player)}\nSuma: **${player.total}**`, false],
+      ['Karty krupiera', playing ? `${showHand([game.dealer[0]])} \`❓\`\nSuma: **${handValue([game.dealer[0]]).total}**` : `${showHand(game.dealer)}\nSuma: **${dealer.total}**`, false],
+      ['Stawka', `${money(guildId, game.bet)}${game.doubled ? ' (podwojona)' : ''}`],
+      playing ? ['Portfel', money(guildId, userData.wallet || 0)] : ['Bilans rundy', `${balance > 0 ? '+' : ''}${money(guildId, balance)}`],
+      playing ? null : ['Portfel', money(guildId, userData.wallet || 0)],
     ],
-    footer: { text: footer },
-    thumbnail: user.displayAvatarURL?.() ?? null,
+    footer: `Dobierz = karta, Stój = koniec tury, Podwój = x2 stawka i 1 karta\n${footer}`,
   });
 
   if (!playing) return { embeds: [embed], components: [] };
 
   const canDouble = game.player.length === 2 && !game.doubled && (userData.wallet || 0) >= game.bet;
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`bj:dobierz:${user.id}`).setLabel(t('Hit')).setEmoji('➕').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`bj:stoj:${user.id}`).setLabel(t('Stand')).setEmoji('✋').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`bj:podwoj:${user.id}`).setLabel(t('Double')).setEmoji('💰').setStyle(ButtonStyle.Secondary).setDisabled(!canDouble),
+    new ButtonBuilder().setCustomId(`bj:dobierz:${user.id}`).setLabel('Dobierz').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`bj:stoj:${user.id}`).setLabel('Stój').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`bj:podwoj:${user.id}`).setLabel('Podwój').setStyle(ButtonStyle.Secondary).setDisabled(!canDouble),
   );
   return { embeds: [embed, ...progressEmbeds(result?.progress ?? null, guildId)], components: [row] };
 }

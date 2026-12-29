@@ -146,10 +146,17 @@ change you make, so the next session knows what was done and why.
 - First step = snapshot in `data/przebudowa/` (read back before anything changes) and a copy on #kopie. `undoRebuild` uses it: deleted roles get new IDs.
 - Modules are wired through `PANEL_MODULES` in `panelApi.js` (the same checks as a save in the panel). A failed piece is a warning, the rest goes on.
 - OG: everyone who joined before `og.cutoff`, in the background, resumed at start (`resumeRebuild`), given back to those who return (`restoreOg` in `guildMemberAdd`).
-- Activity (`src/services/activity.js`, `/aktywni`): message 3 points, voice minute 1; Monday 18:00 the best three get role, money, x2 XP; channel "Król dnia".
-  `/wyzwanie`: `src/services/challenge.js`. `/zbierz`: `src/services/roleIncome.js`, settings `income.roles`, `commands.collect`, `commands.challenge`.
-- Level-up picture: `renderLevelCard` in `profileCard.js`, only on the picked level channel. Level role names: "LVL 10 · Title" (`levelFromRoleName` reads both forms).
-- Tests: `test/server-rebuild.test.js` (a mock server that really changes), `test/activity.test.js`.
+- Settings the rebuild changes are in the snapshot by name (`settingKeys`), never by prefix: the copy goes to a channel and the Minecraft panel key must not be in it.
+- A rerun finds its pieces by saved id, then exact name, then `aliases`. Two roles must never fold to the same name (a test checks it): "Pikczu" is a rank, "Ping Pikczu" a ping.
+- Activity (`src/services/activity.js`, `/aktywni`): message 3 points, voice minute 1; Monday 18:00 the best three get role, money, x2 XP; channels "Król dnia" and
+  "Zielony" (newest member); the role "Najbogatszy" once a day. `/wyzwanie`: `src/services/challenge.js`.
+- The club economy (`src/services/club/`, look in `look.js`), copied from the owner's film "1 do 1", Polish only, no `t`: `/work` with a code (`workCode.js`, on when
+  `settings.workCode`; job contracts otherwise), `/saldo` = `/balans` = `/hajs` and `/topka`, `/topkasa` (`account.js`, `history.js`), `/lotto` (`lotto.js`, 18:00), `/crypto`
+  (`crypto.js`, real prices from CoinGecko, no price = no trade), `/shop` with stock and time (`clubShop.js`, `tempRoles.js`; tools stay in `/sklep`), `/kolor`, GIF archive
+  (`gifs.js`), spam trap (`trap.js`, closed until the owner opens the channel). `/collect`, `/autocollect`: `src/services/roleIncome.js`. Buttons, forms and menus: the
+  `clubEconomy.js` files. The files `club.js` belong to `/klub`, `shop.js` to `/sklep`: do not mix them up.
+- Level-up picture: `renderLevelCard` in `profileCard.js`, only on the picked level channel; text tokens `{xpLeft}`, `{next}`. Level role names: "LVL 10 · Title".
+- Tests: `test/server-rebuild.test.js` (a mock server that really changes), `test/activity.test.js`, `test/club-economy.test.js`.
 
 ## Klubiś (the bot answers messages)
 - Since 2026-11-01: `src/services/klubis.js`, skills `src/config/klubisReplies.js` (Polish only, clean for young members), panel module "Klubiś pisze"
@@ -1007,3 +1014,11 @@ change you make, so the next session knows what was done and why.
     minors); no trap channel that kicks; the announcement is only a draft on the staff chat; all names, amounts and prices in the blueprint.
   - `GET /guilds/:id` of the panel API also returns `bot` { id, name, avatar }: pikczu.pl/bot uses it when the site's own Discord token is out of date.
   - Not tested against real Discord: onboarding limits, forum creation, role order, the speed of giving OG to about 2,700 people.
+- **2026-12-29, later** (owner: "dużo nowych rang ... stare rangi są odświeżone ... jest nas 3, więc dodaj kanał Pikczu, Wolfio i Oski ... te takie, że jak się klika dołącz ...
+  czy jest połączony z YouTube'em, czy jest regulamin ... ma działać dokładnie tak samo 1 do 1"). Live after the restart; the server changes with `/bot przebuduj`. 96 commands.
+  - Join: the three questions of the film (age optional, sex with "Nie chcę podawać", notifications) plus ours (whom you watch, what you play), then the rules to accept.
+  - Three zones and voice rooms (Pikczu, Wolfio, Oski), each only for its role; the owner hands the roles out by hand, the bot never guesses an account by its nick.
+  - Against older decisions, because of "1 do 1": a daily LOTTO (the weekly lottery went on 2026-11-02) and `/zbierz` became `/collect`, once a day, best role only.
+  - Kept against the film: casino pays x1.7 (owner, 2026-10-26); no place on Club SMP in the shop (a private server of creators); no AI answers (needs a paid key).
+  - By hand, bots cannot: Server Guide, the YouTube requirement of a role, server tag. The rebuild posts this list on the staff chat.
+  - Address of the bot changed with the new host; the site's `PIKCZU_BOT_API` was updated and pikczu.pl/bot works again.

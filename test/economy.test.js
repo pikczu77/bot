@@ -223,7 +223,7 @@ test('casino: luck adds points, fewer on big payouts, at most +20; the shown cha
   assert.ok(wallet === 900 || wallet === 1100, String(wallet));
 
   const roulette = await run('ruletka', gambler, { stawka: 50, zaklad: 'zielone' });
-  assert.match(replyText(roulette), /The ball lands on/);
+  assert.match(replyText(roulette), /Wynik koła/);
   assert.match(replyText(roulette), /Your win chance: 2.7%/);
   assert.doesNotMatch(replyText(roulette), /luck \+0/);
   await assert.rejects(run('ruletka', gambler, { stawka: 50, zaklad: 'liczba' }), /number missing/);

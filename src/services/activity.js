@@ -7,10 +7,13 @@
 // (taken from last week's holders), money and x2 XP. The server owner is on the list but never takes a prize.
 // The channel `kingChannelId` gets yesterday's best member in its name, once a day (Discord allows few renames).
 //
-// Stores: guild:{id}:activity-settings = { enabled, channelId, roleId, kingChannelId, skipChannels, prizes },
-// guild:{id}:activity = { days: { [day]: { [userId]: points } }, king: { day, userId }, prizeWeek, winners }.
+// `newestChannelId` ("Zielony: nick") shows the newest member, `richRoleId` goes once a day to whoever has the most cash.
+//
+// Stores: guild:{id}:activity-settings = { enabled, channelId, roleId, kingChannelId, newestChannelId, richRoleId, skipChannels,
+// prizes }, guild:{id}:activity = { days: { [day]: { [userId]: points } }, king: { day, userId }, rich: { day, userId }, prizeWeek, winners }.
 
 import { createEmbed } from '../utils/embeds.js';
+import { getEconomyPrefix } from '../utils/database.js';
 import { getEconomyData, setEconomyData } from '../utils/economy.js';
 import { guildStore } from '../utils/featureKit.js';
 import { logger } from '../utils/logger.js';
@@ -28,12 +31,12 @@ export const VOICE_POINTS = 1;
 export const GAP_MS = 20_000;
 export const MIN_LETTERS = 3;
 export const PRIZE_HOUR = 18;
-export const PRIZES = Object.freeze([30_000, 15_000, 7_500]);
+export const PRIZES = Object.freeze([10_000, 5_000, 2_000]);
 export const XP_BOOST_HOURS = 12;
 const KEEP_DAYS = 15;
 const DAY_MS = 86_400_000;
 
-const settingsStore = guildStore('activity-settings', { enabled: false, channelId: null, roleId: null, kingChannelId: null, skipChannels: [], prizes: [...PRIZES] });
+const settingsStore = guildStore('activity-settings', { enabled: false, channelId: null, roleId: null, kingChannelId: null, newestChannelId: null, richRoleId: null, skipChannels: [], prizes: [...PRIZES] });
 export const getActivitySettings = (guildId) => settingsStore.get(guildId);
 export const updateActivitySettings = async (guildId, mutate) => {
   const saved = await settingsStore.update(guildId, mutate);
@@ -182,6 +185,38 @@ async function crownKing(guild, settings, now) {
   if (member) await channel.setName(t`🔥 King of the day: ${member.displayName}`.slice(0, 100), 'Król dnia');
 }
 
+const NEWEST_EVERY_MS = 10 * 60_000; // Discord allows two new names of a channel in ten minutes
+const newestAt = new Map(); // guildId -> time of the last rename
+
+async function showNewest(guild, settings, now) {
+  const channel = settings.newestChannelId ? guild.channels.cache.get(settings.newestChannelId) : null;
+  if (!channel?.setName || now - (newestAt.get(guild.id) ?? 0) < NEWEST_EVERY_MS) return;
+  const newest = [...guild.members.cache.values()].filter((member) => !member.user?.bot).reduce((best, member) => ((member.joinedTimestamp ?? 0) > (best?.joinedTimestamp ?? 0) ? member : best), null);
+  const name = newest ? `🌱 Zielony: ${newest.displayName}`.slice(0, 100) : null;
+  if (!name || channel.name === name) return;
+  newestAt.set(guild.id, now);
+  await channel.setName(name, 'Najnowsza osoba');
+}
+
+async function crownRichest(client, guild, settings, now) {
+  const role = settings.richRoleId ? guild.roles.cache.get(settings.richRoleId) : null;
+  const today = dayKey(now);
+  const data = await store.get(guild.id);
+  if (!role?.editable || data.rich?.day === today) return;
+  const prefix = getEconomyPrefix(guild.id);
+  const keys = await client.db.list(prefix);
+  let best = null;
+  for (const key of Array.isArray(keys) ? keys : []) {
+    const userId = key.slice(prefix.length);
+    const wallet = Number((await client.db.get(key))?.wallet) || 0;
+    if (wallet > (best?.wallet ?? 0) && userId !== guild.ownerId && guild.members.cache.has(userId)) best = { userId, wallet };
+  }
+  await store.update(guild.id, (stored) => { stored.rich = { day: today, userId: best?.userId ?? null }; });
+  const before = data.rich?.userId;
+  if (before && before !== best?.userId) await guild.members.cache.get(before)?.roles.remove(role, 'Najbogatszy: nowa osoba').catch(() => {});
+  if (best && before !== best.userId) await guild.members.cache.get(best.userId).roles.add(role, 'Najbogatszy na serwerze');
+}
+
 export async function tickActivity(client, guild, now = Date.now()) {
   const settings = await settingsOf(guild.id);
   if (!settings.enabled) { pending.delete(guild.id); return null; }
@@ -192,6 +227,8 @@ export async function tickActivity(client, guild, now = Date.now()) {
   }
   await flushActivity(guild.id, now);
   await crownKing(guild, settings, now);
+  await showNewest(guild, settings, now);
+  await crownRichest(client, guild, settings, now);
   return payWeek(client, guild, settings, now);
 }
 

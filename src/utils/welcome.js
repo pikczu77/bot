@@ -136,7 +136,10 @@ export function buildGreetingMessage(kind, config, { user, guild, member, invite
         embed.setTitle(title.slice(0, 256));
     }
 
-    if (layout.extras) {
+    if (welcome && config.welcomeCard) {
+        // The small card from the owner's film (2026-12-29): the avatar in the corner and which member it is.
+        embed.setThumbnail(user.displayAvatarURL()).setFooter({ text: `Jesteś ${guild.memberCount}. członkiem!` });
+    } else if (layout.extras) {
         const footer = embedConfig.footer
             ? formatWelcomeMessage(embedConfig.footer, data)
             : (welcome ? t`Welcome to ${guild.name}!` : t`Goodbye from ${guild.name}!`);

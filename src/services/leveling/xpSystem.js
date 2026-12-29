@@ -11,6 +11,7 @@ import { getEconomySettings, money, scaleEarnings } from '../economySettings.js'
 import { withEconomyLock } from '../economyUpgrades.js';
 import { recordProgress } from '../progress.js';
 import { renderLevelCard } from '../profileCard.js';
+import { getUserLevelPrefix } from '../../utils/database/keys.js';
 import { t, trAny } from '../../i18n/index.js';
 
 /**
@@ -168,15 +169,25 @@ async function noteLevelBadges(client, guild, member, level) {
 async function levelCardOf(guild, member, levelData, config) {
   const rankId = Object.entries(config.roleRewards || {}).filter(([level]) => Number(level) <= levelData.level).sort(([a], [b]) => Number(b) - Number(a))[0]?.[1];
   const rank = rankId ? guild.roles.cache.get(rankId) : null;
-  const needed = getXpForLevel(levelData.level);
-  const buffer = await renderLevelCard({
+  const buffer = await placeOf(guild, member, levelData).then((place) => renderLevelCard({
     name: member.displayName ?? member.user.username,
     avatarUrl: member.displayAvatarURL?.({ extension: 'png', size: 256 }) ?? null,
     accent: /^#[0-9a-f]{6}$/i.test(rank?.hexColor ?? '') && rank.hexColor !== '#000000' ? rank.hexColor : null,
-    level: levelData.level, levelLabel: t('LEVEL'), rank: rank?.name ?? '', xp: levelData.xp, xpNeeded: needed,
-    xpText: t`${Math.max(0, needed - levelData.xp)} XP to level ${levelData.level + 1}`,
-  }).catch((error) => { logger.debug(`Level card failed: ${error.message}`); return null; });
+    level: levelData.level, place, xp: levelData.xp, xpNeeded: getXpForLevel(levelData.level), totalXp: levelData.totalXp,
+  })).catch((error) => { logger.debug(`Level card failed: ${error.message}`); return null; });
   return buffer ? [{ attachment: buffer, name: 'poziom.png' }] : [];
+}
+
+/** Place on the server by all XP. The member's own new XP is not saved yet, so it comes from `levelData`. */
+async function placeOf(guild, member, levelData) {
+  const { db } = member.client ?? guild.client;
+  const prefix = getUserLevelPrefix(guild.id);
+  const keys = await db.list(prefix);
+  let above = 0;
+  for (const key of Array.isArray(keys) ? keys : []) {
+    if (key !== `${prefix}${member.id}` && (Number((await db.get(key))?.totalXp) || 0) > levelData.totalXp) above += 1;
+  }
+  return above + 1;
 }
 
 async function sendLevelUpAnnouncement(guild, member, levelData, config, { channel = null, moneyReward = 0, rewardRole = null } = {}) {
@@ -200,6 +211,8 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, { chann
     const message = trAny(config.levelUpMessage)
       .replace(/{user}/g, member.toString())
       .replace(/{level}/g, levelData.level)
+      .replace(/{xpLeft}/g, Math.max(0, getXpForLevel(levelData.level) - levelData.xp))
+      .replace(/{next}/g, levelData.level + 1)
       .replace(/{xp}/g, levelData.xp)
       .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1))
       .replace(/{money}/g, moneyReward > 0 ? money(guild.id, moneyReward) : '')

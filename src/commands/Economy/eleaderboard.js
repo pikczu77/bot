@@ -1,92 +1,17 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { createEmbed } from '../../utils/embeds.js';
-import { withErrorHandling, createError, ErrorTypes } from '../../utils/errorHandler.js';
-import { logger } from '../../utils/logger.js';
+import { withErrorHandling } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { getEconomyPrefix } from '../../utils/database.js';
-import { getEconomySettings, money } from '../../services/economySettings.js';
-import { t } from '../../i18n/index.js';
+import { richestView } from '../../services/club/account.js';
 
 export default {
     data: new SlashCommandBuilder()
-        .setName("topkasa")
+        .setName('topkasa')
         .setDescription("View the server's top 10 richest users.")
         .setDMPermission(false),
 
     execute: withErrorHandling(async (interaction, config, client) => {
         const deferred = await InteractionHelper.safeDefer(interaction);
         if (!deferred) return;
-
-            const guildId = interaction.guildId;
-
-            logger.debug(`[ECONOMY] Leaderboard requested`, { guildId });
-
-            await getEconomySettings(guildId);
-            const prefix = getEconomyPrefix(guildId);
-
-            let allKeys = await client.db.list(prefix);
-
-            if (!Array.isArray(allKeys)) {
-                allKeys = [];
-            }
-
-            if (allKeys.length === 0) {
-                throw createError(
-                    "No economy data found",
-                    ErrorTypes.VALIDATION,
-                    t("No economy data found for this server.")
-                );
-            }
-
-            let allUserData = [];
-
-            for (const key of allKeys) {
-                const userId = key.replace(prefix, "");
-                const userData = await client.db.get(key);
-
-                if (userData) {
-                    allUserData.push({
-                        userId: userId,
-                        net_worth: (userData.wallet || 0) + (userData.bank || 0),
-                    });
-                }
-            }
-
-            allUserData.sort((a, b) => b.net_worth - a.net_worth);
-
-            const topUsers = allUserData.slice(0, 10);
-            const userRank =
-                allUserData.findIndex((u) => u.userId === interaction.user.id) +
-                1;
-            const rankEmoji = ["🥇", "🥈", "🥉"];
-            const leaderboardEntries = [];
-
-            for (let i = 0; i < topUsers.length; i++) {
-                const user = topUsers[i];
-                const rank = i + 1;
-                const emoji = rankEmoji[i] || `**#${rank}**`;
-
-                leaderboardEntries.push(
-                    `${emoji} <@${user.userId}> - 🏦 ${money(guildId, user.net_worth)}`,
-                );
-            }
-
-            logger.info(`[ECONOMY] Leaderboard generated`, { 
-                guildId, 
-                userCount: allUserData.length,
-                userRank 
-            });
-
-            const description = leaderboardEntries.length > 0
-                ? leaderboardEntries.join("\n")
-                : t("No economy data is available for this server yet.");
-
-            const embed = createEmbed({
-                title: t`Economy Leaderboard`,
-                description,
-                footer: t`Your Rank: ${userRank > 0 ?`#${userRank}`: t("No ranking data available")}`,
-            });
-
-            await InteractionHelper.safeEditReply(interaction, { embeds: [embed] });
-    }, { command: 'topkasa' })
+        await InteractionHelper.safeEditReply(interaction, await richestView({ client, guildId: interaction.guildId, viewer: interaction.user, by: 'total' }));
+    }, { command: 'topkasa' }),
 };

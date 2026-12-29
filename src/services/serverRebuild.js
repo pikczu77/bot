@@ -18,20 +18,29 @@ import { promisify } from 'node:util';
 import { gzip as gzipCallback, gunzip as gunzipCallback } from 'node:zlib';
 import { AttachmentBuilder, ChannelType, EmbedBuilder, OverwriteType, PermissionsBitField, PermissionFlagsBits } from 'discord.js';
 import {
-  ANNOUNCEMENT_DRAFT, ARCHIVE_CATEGORY, BOOSTER_INCOME, CATEGORIES, CHANNELS, EVERYONE_PERMISSIONS, FAQ, KEEP_CATEGORIES, LEVEL_ROLES,
-  ONBOARDING, ROLES, ROLE_PANELS, STAFF_KEYS, SUPPORTER_INCOME, TICKET_CATEGORY, TICKET_PANEL, perksEmbeds,
+  ANNOUNCEMENT_DRAFT, ARCHIVE_CATEGORY, BOOSTER_INCOME, BY_HAND, CATEGORIES, CHANNELS, COUNTER_NAME, CREATOR_KEYS, CURRENCY, EVERYONE_PERMISSIONS, FAQ,
+  KEEP_CATEGORIES, LEVEL_ROLES, LEVEL_UP_MESSAGE, ONBOARDING, ROLES, ROLE_PANELS, RULES, STAFF_KEYS, SUPPORTER_INCOME, TICKET_CATEGORY, TICKET_PANEL,
+  WELCOME, WORK, perksEmbeds,
 } from '../config/serverBlueprint.js';
 import { getColor } from '../config/bot.js';
 import { PANEL_MODULES } from '../api/panelApi.js';
 import { postEconomyGuide } from '../commands/Economy/modules/economy_guide.js';
-import { getEconomyPrefix, getJoinToCreateConfig, getWelcomeConfig } from '../utils/database.js';
-import { getUserLevelPrefix } from '../utils/database/keys.js';
+import { getEconomyPrefix, getJoinToCreateConfig, getWelcomeConfig, updateWelcomeConfig } from '../utils/database.js';
+import {
+  getGuildConfigKey, getJoinToCreateConfigKey, getLevelingKey, getServerCountersKey, getUserLevelPrefix, getWelcomeConfigKey,
+} from '../utils/database/keys.js';
 import { getStorageFilePath } from '../utils/fileStorage.js';
 import { guildStore } from '../utils/featureKit.js';
 import { logger } from '../utils/logger.js';
 import { getAutomodConfig } from './automodService.js';
 import { getActivitySettings, updateActivitySettings } from './activity.js';
 import { clearChallenges } from './challenge.js';
+import { clearClubShop } from './club/clubShop.js';
+import { updateGifs } from './club/gifs.js';
+import { clearHistory } from './club/history.js';
+import { updateLotto } from './club/lotto.js';
+import { getTempRoles } from './club/tempRoles.js';
+import { trapMessage, updateTrap } from './club/trap.js';
 import { getChatSettings } from './chatEngagement.js';
 import { getCountingGameConfig } from './countingGameService.js';
 import { PART_BYTES, buildBackup, getBackupSettings } from './dataBackup.js';
@@ -72,8 +81,14 @@ export const foldName = (name) => String(name ?? '').toLowerCase().replace(/ł/g
 
 const aliasHits = (alias, folded) => (alias.endsWith('*') ? folded.startsWith(alias.slice(0, -1)) : folded === alias);
 
-/** The first item, in the order of the aliases, whose name fits; an item already taken is skipped. */
-function findByAlias(items, names, taken) {
+/**
+ * The item for a piece of the plan: the one an earlier run made or picked (`savedId`), then the exact name, then the aliases
+ * in their order. An item already taken is skipped.
+ */
+function findByAlias(items, spec, taken, savedId = null) {
+  const names = namesOf(spec);
+  const sure = items.find((item) => !taken.has(item.id) && item.id === savedId) ?? items.find((item) => !taken.has(item.id) && item.name === spec.name);
+  if (sure) return sure;
   for (const alias of names) {
     const hit = items.find((item) => !taken.has(item.id) && aliasHits(alias, foldName(item.name)));
     if (hit) return hit;
@@ -115,7 +130,7 @@ async function keepSet(client, guild) {
     ...Object.keys(rooms?.temporaryChannels ?? {}), ...(counters ?? []).slice(1).map((counter) => counter.channelId),
     ...(automod.nightChannels ?? []).slice(1).map((entry) => entry.channelId),
   ];
-  const roles = [whitelist.roleId];
+  const roles = [whitelist.roleId, ...(await getTempRoles(guild.id)).filter((entry) => entry.own).map((entry) => entry.roleId)];
   for (const event of SEASONAL_EVENTS) roles.push((await getSeason(event, guild.id))?.roleId);
   return { channels: new Set(channels.filter(Boolean)), roles: new Set(roles.filter(Boolean)) };
 }
@@ -153,7 +168,7 @@ export const inviteLink = (clientId, guildId) => `https://discord.com/oauth2/aut
 /** Everything `/bot przebuduj` would do. Changes nothing. */
 export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
   const has = (flag) => flags.includes(flag);
-  const [bindings, keep] = await Promise.all([readBindings(client, guild), keepSet(client, guild)]);
+  const [bindings, keep, saved] = await Promise.all([readBindings(client, guild), keepSet(client, guild), store.get(guild.id)]);
   const all = [...guild.channels.cache.values()].filter((channel) => !channel.isThread?.()).sort(byPosition);
   const oldCategories = all.filter((channel) => channel.type === ChannelType.GuildCategory);
 
@@ -165,7 +180,7 @@ export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
   const archive = oldCategories.find((category) => category.name === ARCHIVE_CATEGORY) ?? null;
   if (archive) takenCategories.add(archive.id);
   const categories = CATEGORIES.map((spec) => {
-    const found = findByAlias(oldCategories, namesOf(spec), takenCategories);
+    const found = findByAlias(oldCategories, spec, takenCategories);
     if (found) takenCategories.add(found.id);
     return { spec, channel: found };
   });
@@ -176,7 +191,7 @@ export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
   const taken = new Set();
   const matched = new Map();
   for (const spec of CHANNELS) {
-    const found = findByAlias(free.filter((channel) => typesFor(spec).includes(channel.type)), namesOf(spec), taken);
+    const found = findByAlias(free.filter((channel) => typesFor(spec).includes(channel.type)), spec, taken, saved.channels?.[spec.key]);
     if (found) { taken.add(found.id); matched.set(spec.key, found); }
   }
   for (const spec of CHANNELS) {
@@ -199,7 +214,7 @@ export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
     // With a level reset the old level roles go away with their members; otherwise they are renamed and keep them.
     const found = spec.level
       ? (has('l') ? null : ordinary.find((role) => !takenRoles.has(role.id) && levelFromRoleName(role.name) === spec.level) ?? null)
-      : findByAlias(ordinary, namesOf(spec), takenRoles);
+      : findByAlias(ordinary, spec, takenRoles, saved.roles?.[spec.key]);
     if (found) takenRoles.add(found.id);
     if (!found && spec.optional) continue;
     roles.push({ spec, role: found });
@@ -213,14 +228,14 @@ export async function buildPlan(client, guild, { flags = DEFAULT_FLAGS } = {}) {
   // What stops it, and what the owner should know.
   const me = guild.members.me;
   const missing = NEEDED_PERMISSIONS.filter((name) => !me?.permissions?.has(P[name]));
-  const tooHigh = roles.filter(({ spec, role }) => role && !role.editable && spec.key !== 'owner').map(({ role }) => role.name);
+  const tooHigh = roles.filter(({ spec, role }) => role && !role.editable && !CREATOR_KEYS.includes(spec.key)).map(({ role }) => role.name);
 
   return {
     flags, categories, channels, roles, deleteRoles, leftRoles, archive,
     archiveChannels: has('a') ? left : [],
     leftChannels: has('a') ? [] : left,
     keptCategories,
-    loseAdministrator: roles.filter(({ spec, role }) => role && spec.key !== 'owner' && role.permissions?.has?.(P.Administrator)).map(({ role }) => role.name),
+    loseAdministrator: roles.filter(({ spec, role }) => role && !CREATOR_KEYS.includes(spec.key) && role.permissions?.has?.(P.Administrator)).map(({ role }) => role.name),
     keptChannels: all.filter((channel) => keep.channels.has(channel.id) && !keptIds.has(channel.parentId)),
     emptyCategories: has('a') ? oldCategories.filter((category) => !takenCategories.has(category.id)) : [],
     community,
@@ -264,6 +279,11 @@ async function readEntries(client, prefixes, exact = []) {
 }
 
 const clubsKey = (guildId) => `guild:${guildId}:clubs`;
+/** Settings the rebuild changes. By name, because the copy also goes to a channel: the Minecraft panel key must never be in it. */
+const settingKeys = (guildId) => [
+  getGuildConfigKey(guildId), getWelcomeConfigKey(guildId), getLevelingKey(guildId), getJoinToCreateConfigKey(guildId), getServerCountersKey(guildId),
+  ...['economy-settings', 'automod', 'chat-engagement', 'klubis', 'self-roles', 'media-channels', 'data-backup', 'notify:youtube'].map((name) => `guild:${guildId}:${name}`),
+];
 
 /** Everything needed to undo: roles with their members, channels with their permissions, balances and levels. */
 export async function buildSnapshot(client, guild, now = Date.now()) {
@@ -283,6 +303,8 @@ export async function buildSnapshot(client, guild, now = Date.now()) {
       overwrites: [...(channel.permissionOverwrites?.cache.values() ?? [])].map((entry) => ({ id: entry.id, type: entry.type, allow: String(entry.allow.bitfield), deny: String(entry.deny.bitfield) })),
     })),
     data: await readEntries(client, [getEconomyPrefix(guild.id), getUserLevelPrefix(guild.id)], [clubsKey(guild.id)]),
+    // null = there was nothing stored, so the undo deletes what the rebuild wrote.
+    settings: { ...Object.fromEntries(settingKeys(guild.id).map((key) => [key, null])), ...await readEntries(client, [], settingKeys(guild.id)) },
   };
 }
 
@@ -319,12 +341,20 @@ const BOT_VOICE = ['ViewChannel', 'Connect', 'ManageChannels', 'MoveMembers'];
 export function overwritesFor(access, { guild, roles, voice = false }) {
   if (access === 'keep') return null;
   const role = (id, allow, deny = []) => ({ id, type: OverwriteType.Role, allow: flagsOf(allow), deny: flagsOf(deny) });
+  const [kind, person] = access.split(':');
   const list = [{ id: guild.members.me.id, type: OverwriteType.Member, allow: flagsOf(voice ? BOT_VOICE : BOT_TEXT), deny: [] }];
   const everyone = guild.roles.everyone.id;
   const see = ['ViewChannel', 'ReadMessageHistory', 'SendMessages', 'AttachFiles', 'EmbedLinks'];
-  if (access === 'read' || access === 'events') {
+  if (kind === 'room') {
+    list.push(role(everyone, ['ViewChannel'], ['Connect']));
+    if (roles[person]) list.push(role(roles[person], ['Connect', 'Speak', 'Stream', 'MoveMembers']));
+  } else if (access === 'trap') {
+    list.push(role(everyone, ['ViewChannel', 'ReadMessageHistory'], WRITE));
+  } else if (access === 'read' || access === 'events' || kind === 'zone') {
     list.push(role(everyone, ['ViewChannel', 'ReadMessageHistory', 'AddReactions'], WRITE));
     if (roles.admin) list.push(role(roles.admin, WRITE));
+    // A zone belongs to one person; the other channels are open to all three of the club.
+    for (const key of kind === 'zone' ? [person] : CREATOR_KEYS) if (roles[key]) list.push(role(roles[key], [...WRITE, 'MentionEveryone', 'AttachFiles', 'EmbedLinks']));
     if (access === 'events' && roles.host) list.push(role(roles.host, ['SendMessages', 'MentionEveryone']));
   } else if (access === 'open') {
     list.push(role(everyone, ['ViewChannel', 'AttachFiles', 'EmbedLinks']));
@@ -406,7 +436,10 @@ export async function runRebuild(client, guild, { flags = DEFAULT_FLAGS, by = nu
     }
 
     await onStep('👋 Ustawiam pytania dla nowych osób');
-    if (plan.community) await attempt('pytania dla nowych', () => setOnboarding(guild, roles, channels));
+    if (plan.community) {
+      await attempt('pytania dla nowych', () => setOnboarding(guild, roles, channels));
+      await attempt('akceptacja regulaminu', () => setRulesScreen(guild));
+    }
     else warnings.push('pytania dla nowych: serwer nie ma włączonej Społeczności');
 
     await updateState(guild.id, (data) => { Object.assign(data, { status: 'done', finishedAt: Date.now(), warnings }); data.og.status = 'running'; });
@@ -534,6 +567,9 @@ export async function resetData(client, guild, flags) {
     for (const key of await listKeys(client, getEconomyPrefix(guild.id))) { await client.db.delete(key); removed.economy += 1; }
     await client.db.delete(clubsKey(guild.id));
     await clearChallenges(guild.id);
+    await clearHistory(guild.id);
+    await clearClubShop(guild);
+    await updateLotto(guild.id, (data) => { data.tickets = {}; });
   }
   if (flags.includes('l')) for (const key of await listKeys(client, getUserLevelPrefix(guild.id))) { await client.db.delete(key); removed.levels += 1; }
   logger.warn(`Rebuild of guild ${guild.id}: ${removed.economy} balances and ${removed.levels} levels reset`);
@@ -546,7 +582,10 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
   const has = (id) => Boolean(id) && guild.roles.cache.has(id);
   const c = channels;
 
-  if (c.welcome) await set('welcome', { enabled: true, channelId: c.welcome });
+  if (c.welcome) {
+    await set('welcome', { enabled: true, channelId: c.welcome, style: 'embed', title: WELCOME.title, message: WELCOME.message, color: WELCOME.color });
+    await attempt('powitanie', () => updateWelcomeConfig(client, guild.id, { welcomeCard: true }));
+  }
   if (roles.member) await set('autorole', { roleIds: [roles.member] });
   if (c.logs) {
     await set('logging', { enabled: true, channelId: c.logs });
@@ -563,7 +602,7 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
 
   await set('leveling', {
     enabled: true, announce: true, removePreviousRoles: true, voice: { xpPerMinute: 4 },
-    ...(c.levels ? { levelUpChannel: c.levels } : {}),
+    ...(c.levels ? { levelUpChannel: c.levels } : {}), levelUpMessage: LEVEL_UP_MESSAGE,
     rewards: LEVEL_ROLES.filter((entry) => roles[`level${entry.level}`]).map((entry) => ({ level: entry.level, roleId: roles[`level${entry.level}`] })),
     channels: { mode: 'block', list: [c.economy, c.commands].filter(Boolean) },
     roleMultipliers: roles.og ? [{ id: roles.og, percent: 110 }] : [],
@@ -578,15 +617,16 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
   if (c.boosts) await set('serverboost', { enabled: true, channelId: c.boosts, ...(before.posts?.boosts ? {} : { postInfo: c.boosts }) });
 
   const settings = await getEconomySettings(guild.id);
-  const forSale = ROLES.filter((spec) => spec.price && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], price: spec.price, description: spec.shopText }));
-  const ownSale = settings.shop.roles.filter((entry) => has(entry.roleId) && !forSale.some((item) => item.roleId === entry.roleId));
+  const stillSold = settings.shop.roles.filter((entry) => has(entry.roleId));
   await set('economy', {
     channels: { mode: 'allow', list: [c.economy, c.commands].filter(Boolean) },
     events: { ...(c.events ? { channelId: c.events } : {}), ...(roles.pingEvents ? { roleId: roles.pingEvents } : {}) },
-    shop: { roles: [...forSale, ...ownSale].slice(0, 25) },
+    shop: { roles: stillSold }, currency: CURRENCY, commands: { work: WORK },
   });
-  await attempt('moduł zbierz', () => updateEconomySettings(guild.id, (data) => {
-    data.income = { roles: [
+  await attempt('moduł ekonomii klubu', () => updateEconomySettings(guild.id, (data) => {
+    data.workCode = true;
+    data.clubShop = { roles: { business: roles.business, rich: roles.rich, advisor: roles.advisor }, colorBelow: roles.active ?? null };
+    data.income = { autoRoleId: roles.business ?? null, bonuses: ROLES.filter((spec) => spec.bonus && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], percent: spec.bonus })), roles: [
       ...ROLES.filter((spec) => spec.income && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], amount: spec.income })),
       ...(boosterRole(guild) ? [{ roleId: boosterRole(guild).id, amount: BOOSTER_INCOME }] : []),
       ...supporterRoles(guild).map((role) => ({ roleId: role.id, amount: SUPPORTER_INCOME })),
@@ -594,14 +634,16 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
   }));
 
   await attempt('moduł aktywni', () => updateActivitySettings(guild.id, (data) => {
-    Object.assign(data, { enabled: true, channelId: c.events ?? c.chat ?? null, roleId: roles.active ?? null, kingChannelId: c.king ?? null, skipChannels: [c.economy, c.commands].filter(Boolean) });
+    Object.assign(data, { enabled: true, channelId: c.events ?? c.chat ?? null, roleId: roles.active ?? null, kingChannelId: c.king ?? null, newestChannelId: c.newest ?? null, richRoleId: roles.richest ?? null, skipChannels: [c.economy, c.commands].filter(Boolean) });
   }));
 
+  if (c.economy) await attempt('lotto', () => updateLotto(guild.id, (data) => { data.channelId = c.economy; }));
+  if (c.gifs) await attempt('archiwum gifów', () => updateGifs(guild.id, (data) => { data.channelId = c.gifs; }));
   for (const feed of await getFeeds(guild.id)) {
     if (roles.pingFilms) await attempt(`powiadomienia ${feed.name}`, () => updateFeed(guild.id, feed.id, { roleId: roles.pingFilms }));
   }
   const counters = await getServerCounters(client, guild.id);
-  if (c.counter && !counters.length) await attempt('licznik osób', () => PANEL_MODULES.adoptCounter(client, guild, c.counter, '👥 Ludzie: {count}'));
+  if (c.counter && !counters.length) await attempt('licznik osób', () => PANEL_MODULES.adoptCounter(client, guild, c.counter, COUNTER_NAME));
   if (c.voiceAfk) await attempt('kanał AFK', () => guild.setAFKChannel(c.voiceAfk, REASON));
 }
 
@@ -650,9 +692,36 @@ async function postTexts(guild, { channels: c, before, attempt }) {
       posts.draft = true;
     });
   }
+  if (staff && !posts.byHand) {
+    await attempt('lista ręcznych kroków', async () => {
+      await staff.send({ content: withChannels(BY_HAND, c).slice(0, 2000), allowedMentions: { parse: [] } });
+      posts.byHand = true;
+    });
+  }
+  const rules = c.rules ? guild.channels.cache.get(c.rules) : null;
+  if (rules && !posts.rules) {
+    await attempt('regulamin', async () => {
+      const [first] = [...((await rules.messages.fetch({ limit: 1 }).catch(() => null))?.values?.() ?? [])];
+      if (!first) await rules.send({ embeds: [embedOf({ title: '📋 REGULAMIN', description: RULES.map((rule, index) => `**${index + 1}.** ${rule}`).join('\n'), color: '#2ecc71' })] });
+      posts.rules = true;
+    });
+  }
+  const trap = c.trap ? guild.channels.cache.get(c.trap) : null;
+  if (trap && !posts.trap) {
+    await attempt('pułapka na boty', async () => {
+      const { id } = await trap.send(trapMessage(0));
+      await updateTrap(guild.id, (data) => { Object.assign(data, { channelId: c.trap, messageId: id }); });
+      posts.trap = true;
+    });
+  }
   posts.boosts = true;
   await updateState(guild.id, (data) => { data.posts = posts; });
 }
+
+/** "Przeczytaj i zaakceptuj regulamin" before the first message. Discord has this for bots but does not promise it, so a refusal is a warning. */
+const setRulesScreen = (guild) => guild.client.rest.patch(`/guilds/${guild.id}/member-verification`, {
+  body: { enabled: true, form_fields: JSON.stringify([{ field_type: 'TERMS', label: 'Przeczytaj i zaakceptuj regulamin serwera', required: true, values: RULES }]) },
+});
 
 async function setOnboarding(guild, roles, channels) {
   const prompts = ONBOARDING.questions.map((question) => ({
@@ -796,6 +865,17 @@ export async function undoRebuild(client, guild, name, { onStep = async () => {}
 
     await onStep('💰 Przywracam pieniądze i poziomy');
     for (const [key, value] of Object.entries(snapshot.data ?? {})) await client.db.set(key, value);
+
+    // Settings as they were; a role made again has a new id, so the old one is replaced everywhere.
+    for (const [key, value] of Object.entries(snapshot.settings ?? {})) {
+      if (value === null) { await client.db.delete(key); continue; }
+      let text = JSON.stringify(value);
+      for (const { made, old } of remade) text = text.replaceAll(old.id, made.id);
+      await client.db.set(key, JSON.parse(text));
+    }
+    // The economy keeps its settings in memory; an empty update reads them again.
+    await updateEconomySettings(guild.id, () => {});
+    await getAutomodConfig(guild.id, { fresh: true });
 
     await onStep('👥 Oddaję ludziom usunięte role');
     for (const { made, old } of remade) {

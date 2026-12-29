@@ -10,6 +10,7 @@
 // Store guild:{id}:economy-stats = { days: { 'YYYY-MM-DD': { in, out, sources: { id: [in, out] }, users: [ids] (today only),
 //   active, money, wallet, bank, accounts, median, top10Percent } } }. Kept for KEEP_DAYS.
 
+import { noteHistory } from './club/history.js';
 import { getEconomyPrefix } from '../utils/database.js';
 import { guildStore } from '../utils/featureKit.js';
 import { getTraceContext, logger } from '../utils/logger.js';
@@ -20,7 +21,7 @@ const SNAPSHOT_MS = 15 * 60_000;
 
 // Buttons and menus say which command they belong to through their custom id.
 const SOURCE_ALIASES = Object.freeze({
-  bj: 'blackjack', pozew: 'pozwij', wiezienie: 'bail', ekoadmin: 'economy', praca: 'work', mine: 'nagraj',
+  bj: 'blackjack', pozew: 'pozwij', wiezienie: 'bail', ekoadmin: 'economy', praca: 'work', mine: 'nagraj', kod: 'work', krypto: 'crypto', sklepik: 'shop',
 });
 
 const store = guildStore('economy-stats', { days: {} });
@@ -59,6 +60,7 @@ export function noteMoneyChange(guildId, userId, change, now = Date.now()) {
       source[1] -= amount;
     }
     bucket.users.add(String(userId));
+    noteHistory(guildId, userId, amount, moneySource(), now);
   } catch (error) {
     logger.warn(`Economy stats: ${error.message}`);
   }

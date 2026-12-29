@@ -26,6 +26,10 @@ import { runReminders } from './reminders.js';
 import { runEconomyStats } from './economyStats.js';
 import { runServerBoost } from './serverBoost.js';
 import { runActivity } from './activity.js';
+import { runAutoCollect } from './roleIncome.js';
+import { runClubShop } from './club/clubShop.js';
+import { runHistory } from './club/history.js';
+import { runLotto } from './club/lotto.js';
 import { resumeRebuild } from './serverRebuild.js';
 
 const JOBS = [
@@ -47,6 +51,10 @@ const JOBS = [
   { name: 'economy_stats', schedule: '* * * * *', run: runEconomyStats },
   { name: 'server_boost', schedule: '*/10 * * * *', run: runServerBoost },
   { name: 'activity', schedule: '* * * * *', run: runActivity },
+  { name: 'lotto', schedule: '* * * * *', run: (client) => runLotto(client) },
+  { name: 'club_shop', schedule: '* * * * *', run: (client) => runClubShop(client) },
+  { name: 'money_history', schedule: '* * * * *', run: runHistory },
+  { name: 'autocollect', schedule: '*/10 * * * *', run: (client) => runAutoCollect(client) },
 ];
 
 /** Register an extra scheduled job (used by feature modules that load later). */

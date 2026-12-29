@@ -97,9 +97,9 @@ function earn({ guildId, settings, leveling }) {
       field(t('💼 /work'), t`**${money(guildId, lowest)} - ${money(guildId, best.max)}** a shift\njobs for your server level\n${JOB_SHIFTS} shifts per contract\nbreak **${waitMinutes(work.cooldownMinutes)}**`),
       field(t('📅 /daily'), t`**${money(guildId, daily.amount)}**\nonce every **${waitMinutes(daily.cooldownMinutes)}**\n🔥 every **${CHEST_EVERY}th** day in a row: a chest`),
       settings.income?.roles?.length
-        ? field(t('💰 /zbierz'), t`money for your ranks\nonce every **${waitMinutes(collect.cooldownMinutes)}**\nhigher level = more`)
+        ? field(t('💰 /collect'), t`money for your best rank\nonce every **${waitMinutes(collect.cooldownMinutes)}**\nhigher level = more`)
         : null,
-      field(t('🎯 /wyzwanie'), t`a task for an hour\nabout **${money(guildId, Math.round(3000 * challenge.rewardPercent / 100))}**\nbreak **${waitMinutes(challenge.cooldownMinutes)}**`),
+      field(t('🎯 /wyzwanie'), t`a task for an hour\nabout **${money(guildId, Math.round(400 * challenge.rewardPercent / 100))}**\nbreak **${waitMinutes(challenge.cooldownMinutes)}**`),
       field(t('🎬 /nagraj'), t`YouTube: views decide the pay\ncommon **x${VIDEO_RARITIES[0].multiplier}** · legendary **x${VIDEO_RARITIES.at(-1).multiplier}** of ${range(mine)}\nbreak **${waitMinutes(mine.cooldownMinutes)}**\nneeds a computer`),
       field(t('🎣 /fish'), t`${range(fish)}\nbreak **${waitMinutes(fish.cooldownMinutes)}**\nneeds a fishing rod`),
       field(t('🙏 /beg'), t`${range(beg)}\n**${beg.successPercent}%** chance\nbreak **${waitMinutes(beg.cooldownMinutes)}**`),

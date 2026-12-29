@@ -13,6 +13,8 @@ import { bumpSticky, handleTagMessage } from '../services/tagService.js';
 import { handleKlubisMessage } from '../services/klubis.js';
 import { noteMessage } from '../services/activity.js';
 import { noteChallengeMessage } from '../services/challenge.js';
+import { handleGifMessage } from '../services/club/gifs.js';
+import { handleTrapMessage } from '../services/club/trap.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { logger } from '../utils/logger.js';
 
@@ -35,6 +37,7 @@ export default {
     }
 
     try {
+      if (await handleTrapMessage(message)) return;
       if (await runAutomod(message)) return;
       noteQuizActivity(message);
       const guildConfig = await getGuildConfig(client, message.guild.id);
@@ -47,6 +50,8 @@ export default {
       if (await handleWhitelistMessage(message)) return;
       if (await handleConsoleMessage(message)) return;
       if (await handleChatBridgeMessage(message)) return;
+      // The GIF archive puts every GIF up again as its own message.
+      if (await handleGifMessage(message)) return;
       // Picture channels (fan art): reactions under pictures, other messages are deleted.
       if (await handleMediaMessage(message)) return;
       // Holiday events (Halloween, Christmas, Easter): currency for every message (never stops the other handlers).

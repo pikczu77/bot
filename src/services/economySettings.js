@@ -62,13 +62,17 @@ export const ECONOMY_DEFAULTS = Object.freeze({
     property: { incomePercent: 100, maxHours: 48, sellPercent: 60 },
     // /boosty (services/boosts.js): price of one hour of x2 money / x2 XP.
     boosts: { moneyHourPrice: 10_000, xpHourPrice: 5_000 },
-    // /zbierz (services/roleIncome.js): break between two collections.
-    collect: { cooldownMinutes: 360 },
+    // /collect (services/roleIncome.js): break between two collections.
+    collect: { cooldownMinutes: 1440 },
     // /wyzwanie (services/challenge.js): break after a challenge ends; rewardPercent scales its prizes.
     challenge: { cooldownMinutes: 240, rewardPercent: 100 },
   },
-  // What a role adds to every /zbierz: [{ roleId, amount }]. Filled by /bot przebuduj.
-  income: { roles: [] },
+  // /collect: the best paying role counts, bonus roles add percent. Filled by /bot przebuduj, like the two below.
+  income: { roles: [], bonuses: [], autoRoleId: null },
+  // /work with a code to retype instead of job contracts (services/club/workCode.js).
+  workCode: false,
+  // /shop (services/club/clubShop.js): roles { business, rich, advisor }; colorBelow = nick colours go right under this role.
+  clubShop: { roles: {}, colorBelow: null },
   // Missions (services/progress.js): off = no daily/weekly missions; rewardPercent scales their rewards.
   missions: { enabled: true, rewardPercent: 100 },
   // /przypomnienia (services/reminders.js): off = no reminder DMs on this server.
@@ -150,7 +154,9 @@ function normalize(stored) {
       roles: Array.isArray(stored.shop.roles) ? stored.shop.roles : [],
     };
   }
-  if (Array.isArray(stored.income?.roles)) settings.income = { roles: stored.income.roles };
+  if (Array.isArray(stored.income?.roles)) settings.income = { roles: stored.income.roles, bonuses: stored.income.bonuses ?? [], autoRoleId: stored.income.autoRoleId ?? null };
+  if (typeof stored.workCode === 'boolean') settings.workCode = stored.workCode;
+  if (isPlainObject(stored.clubShop)) Object.assign(settings.clubShop, stored.clubShop);
   if ((Number(stored.balanceVersion) || 1) < 2) {
     settings.shop.items = Object.fromEntries(Object.entries(settings.shop.items)
       .map(([id, { price, ...rest }]) => [id, rest])

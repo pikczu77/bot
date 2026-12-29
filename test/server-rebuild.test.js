@@ -101,6 +101,8 @@ function liveGuild(name, { botPermissions = [P.Administrator] } = {}) {
   guild.channels.setPositions = async (list) => { for (const { channel, position } of list) guild.channels.cache.get(channel).rawPosition = position; };
   guild.setAFKChannel = async (id) => { guild.afkChannelId = id; };
   guild.editOnboarding = async (options) => { guild.onboarding = options; };
+  guild.patches = [];
+  guild.client = { ...client, db: client.db, rest: { patch: async (url, options) => { guild.patches.push({ path: url, ...options }); return {}; } } };
   return { guild, makeRole, makeChannel };
 }
 
@@ -154,12 +156,13 @@ const run = (fn) => runWithLocale('pl', fn);
 
 test('blueprint: unique keys, limits of Discord, no dangerous rights outside the staff', () => {
   assert.equal(new Set(ROLES.map((role) => role.key)).size, ROLES.length);
+  assert.equal(new Set(ROLES.map((role) => rebuild.foldName(role.name))).size, ROLES.length, 'no two roles may read the same');
   assert.equal(new Set(CHANNELS.map((channel) => channel.key)).size, CHANNELS.length);
   for (const channel of CHANNELS) assert.ok(channel.name.length <= 100 && (channel.topic ?? '').length <= 1024 && (channel.tags ?? []).length <= 20, channel.key);
   for (const role of ROLES) {
     assert.ok(!role.permissions.includes('Administrator') && !role.permissions.includes('ManageGuild'), role.key);
     for (const name of role.permissions) assert.ok(name in P, name);
-    if (!role.staff) assert.ok(!role.permissions.some((name) => /^(Ban|Kick|Moderate|ManageRoles|ManageChannels|ManageMessages|Mention)/.test(name)), role.key);
+    if (!role.staff && !role.shop) assert.ok(!role.permissions.some((name) => /^(Ban|Kick|Moderate|ManageRoles|ManageChannels|ManageMessages|Mention)/.test(name)), role.key);
   }
   for (const key of ONBOARDING.channels) assert.ok(CHANNELS.some((channel) => channel.key === key), key);
   const open = ONBOARDING.channels.filter((key) => ['talk', 'open'].includes(CHANNELS.find((channel) => channel.key === key).access));
@@ -175,7 +178,7 @@ test('the plan changes nothing, finds channels by name and leaves Club SMP, tick
   assert.equal([...guild.channels.cache.values()].map((channel) => channel.name).join(), names);
   assert.equal(plan.blocked, false);
   const found = Object.fromEntries(plan.channels.filter(({ channel }) => channel).map(({ spec, channel }) => [spec.key, channel.id]));
-  for (const key of ['counter', 'rules', 'events', 'films', 'roles', 'boosts', 'tickets', 'welcome', 'news', 'team', 'chat', 'klubis', 'night', 'media', 'arts', 'fanart', 'commands', 'funny', 'ideas', 'clubsmp']) assert.equal(found[key === 'clubsmp' ? 'smp' : key], c[key].id, key);
+  for (const key of ['counter', 'rules', 'events', 'films', 'roles', 'boosts', 'tickets', 'welcome', 'news', 'team', 'chat', 'klubis', 'night', 'media', 'arts', 'fanart', 'commands', 'funny', 'ideas', 'clubsmp']) assert.equal(found[{ clubsmp: 'smp', ideas: 'filmIdeas' }[key] ?? key], c[key].id, key);
   for (const key of ['chat']) assert.equal(found[key], c[key].id, key);
   assert.deepEqual(plan.archiveChannels.map((channel) => channel.name).sort(), ['losowe', '🧻 | stary-kanał'].sort());
   assert.deepEqual(plan.keptCategories.map((category) => category.name), ['Tickety', 'Club SMP']);
@@ -217,7 +220,7 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   // Channels: the old ones keep their id (and so their messages), new ones exist, the rest is hidden and not deleted.
   assert.equal(channelNamed(guild, '💬│chat').id, c.chat.id);
   assert.equal(parentName(guild, c.chat), '💬 SPOŁECZNOŚĆ');
-  assert.equal(c.counter.name, '👥 Ludzie: 321', 'the bot counts people on the old counter channel');
+  assert.equal(c.counter.name, '👥 Licznik osób: 321', 'the bot counts people on the old counter channel');
   assert.equal(c.smpRules.name, '📜 | regulamin');
   assert.equal(parentName(guild, c.smpRules), 'Club SMP');
   assert.equal(parentName(guild, c.ticket), 'Tickety');
@@ -246,10 +249,10 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   assert.ok(r.booster.permissions.has(P.EmbedLinks));
   assert.deepEqual(guild.deleted.filter((name) => ['LVL 10', 'fan kebaba'].includes(name)).sort(), ['LVL 10', 'fan kebaba']);
   assert.ok(r.admin.position > r.moderator.position && r.moderator.position > roleNamed(guild, 'LVL 100 · Władca Klubu').position);
-  assert.ok(roleNamed(guild, 'LVL 3 · Świeżak').position > roleNamed(guild, '🏆 OG').position);
+  assert.ok(roleNamed(guild, 'LVL 3 · Świeżak').position > roleNamed(guild, '🍏 OG').position);
 
   // OG and the member role: every person, no bot, not somebody who joins later.
-  const og = roleNamed(guild, '🏆 OG');
+  const og = roleNamed(guild, '🍏 OG');
   for (const person of [people.owner, people.vik, people.ola, people.nowy]) assert.ok(person.roles.cache.has(og.id) && person.roles.cache.has(r.human.id));
   assert.ok(!people.robot.roles.cache.has(og.id));
   const state = await rebuild.getRebuildState(guild.id);
@@ -258,6 +261,21 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   assert.equal(await rebuild.restoreOg(people.nowy), true, 'an OG who comes back gets it again');
   const later = mockMember(guild, mockUser('spozniony'));
   assert.equal(await rebuild.restoreOg(later), false);
+
+  // The three of the club: a zone and a voice room each, only for its owner; the trap is closed.
+  const wolfio = roleNamed(guild, '🐺 Wolfio');
+  const zone = channelNamed(guild, '🐺│wolfio');
+  assert.ok(zone.permissionOverwrites.cache.get(wolfio.id).allow.has(P.SendMessages) && !zone.permissionOverwrites.cache.has(roleNamed(guild, '⚡ Oski').id));
+  assert.ok(!zone.permissionsFor(everyone).has(P.SendMessages));
+  assert.ok(c.news.permissionOverwrites.cache.get(wolfio.id).allow.has(P.SendMessages));
+  const room = channelNamed(guild, '⚡ Oski');
+  assert.ok(room.permissionOverwrites.cache.get(guild.id).deny.has(P.Connect) && room.permissionOverwrites.cache.get(roleNamed(guild, '⚡ Oski').id).allow.has(P.Connect));
+  const trap = channelNamed(guild, '🍯│nie-pisz-tutaj');
+  assert.ok(!trap.permissionsFor(everyone).has(P.SendMessages) && trap.sent.length === 1);
+  assert.equal(r.owner.name, 'pikczu club', 'a role above the bot is left as it is');
+  const [rulesScreen] = guild.patches;
+  assert.match(rulesScreen.path, /member-verification/);
+  assert.equal(JSON.parse(rulesScreen.body.form_fields)[0].values.length, 13);
 
   // Resets.
   assert.notEqual((await getEconomyData(client, guild.id, people.ola.id)).wallet, 300_000);
@@ -273,18 +291,20 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   assert.equal(leveling.levelUpChannel, channelNamed(guild, '📈│poziomy').id);
   const economy = await getEconomySettings(guild.id);
   assert.deepEqual(economy.channels, { mode: 'allow', list: [channelNamed(guild, '💰│ekonomia').id, c.commands.id] });
-  assert.equal(economy.shop.roles.length, 3);
   assert.ok(economy.income.roles.some((entry) => entry.roleId === og.id) && economy.income.roles.some((entry) => entry.roleId === r.supporter.id));
+  assert.equal(economy.income.bonuses.length, 3);
+  assert.deepEqual([economy.workCode, economy.currency.symbol, economy.commands.work.max], [true, 'monet 🪙', 300]);
+  assert.equal(economy.clubShop.roles.rich, roleNamed(guild, '💰 Bogacz').id);
   assert.equal((await getActivitySettings(guild.id)).enabled, true);
   assert.equal((await getChatSettings(guild.id)).channelId, c.chat.id);
-  assert.equal((await getSelfRolePanels(guild.id)).length, 2);
+  assert.equal((await getSelfRolePanels(guild.id)).length, 3);
 
   // Texts: no placeholder left, the announcement only as a draft for the staff.
-  assert.equal(channelNamed(guild, '❓│faq').posts.length, 7);
-  const texts = JSON.stringify([channelNamed(guild, '🎁│bonusy').sent, channelNamed(guild, '❓│faq').posts, channelNamed(guild, '🛡️│ekipa-chat').sent]);
+  assert.equal(channelNamed(guild, '❓│faq').posts.length, 10);
+  const texts = JSON.stringify([channelNamed(guild, '🎁│bonusy').sent, channelNamed(guild, '❓│faq').posts, channelNamed(guild, '🛡️│ekipa-chat').sent, c.tickets.sent]);
   assert.ok(!/\{\w+\}/.test(texts), texts.match(/\{\w+\}/)?.[0]);
   assert.equal(c.news.sent.length, 0);
-  assert.ok(guild.onboarding.enabled && guild.onboarding.prompts.length === 2 && guild.onboarding.defaultChannels.length >= 7);
+  assert.ok(guild.onboarding.enabled && guild.onboarding.prompts.length === 5 && guild.onboarding.defaultChannels.length >= 7);
 
   // A second run: nothing doubled, nothing more in the archive, no second FAQ.
   const count = guild.channels.cache.size;
@@ -292,8 +312,9 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   const again = await run(() => rebuild.runRebuild(client, guild, { flags: 'ra' }));
   await rebuild.startOg(client, guild);
   assert.deepEqual(again.warnings, []);
+  assert.deepEqual([again.roles, again.channels], [result.roles, result.channels], 'the same roles and channels as before');
   assert.deepEqual([guild.channels.cache.size, guild.roles.cache.size], [count, roleCount]);
-  assert.equal(channelNamed(guild, '❓│faq').posts.length, 7);
+  assert.equal(channelNamed(guild, '❓│faq').posts.length, 10);
   assert.equal(channelNamed(guild, '🎁│bonusy').sent.length, 1);
 
   // Undo of the first run.
@@ -306,6 +327,9 @@ test('the whole rebuild: channels, permissions, modules, resets, OG, and back ag
   assert.ok(kebab && people.ola.roles.cache.has(kebab.id) && !people.vik.roles.cache.has(kebab.id));
   assert.equal((await getEconomyData(client, guild.id, people.ola.id)).wallet, 300_000);
   assert.equal((await getUserLevelData(client, guild.id, people.ola.id)).level, 12);
+  const old = await getEconomySettings(guild.id);
+  assert.deepEqual([old.workCode, old.currency.symbol, old.channels.list.length], [false, '$', 0], 'the settings are back too');
+  assert.equal((await getLevelingConfig(client, guild.id)).roleRewards?.[100], undefined);
 });
 
 test('one broken piece is a warning, the rest is done; a snapshot that cannot be saved stops everything', async () => {
@@ -333,7 +357,7 @@ test('OG goes on after a restart and stops when Discord refuses every time', asy
   const { guild, people } = pikczuClub();
   await run(() => rebuild.runRebuild(client, guild, { flags: '' }));
   await rebuild.startOg(client, guild);
-  const og = roleNamed(guild, '🏆 OG');
+  const og = roleNamed(guild, '🍏 OG');
   people.vik.roles.cache.delete(og.id);
   const { guildStore } = await import('../src/utils/featureKit.js');
   await guildStore('server-rebuild').update(guild.id, (data) => { data.og.status = 'running'; });

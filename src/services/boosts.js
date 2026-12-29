@@ -58,7 +58,9 @@ export function buyBoost({ client, guildId, userId, typeId, hours, userError, no
 export async function xpBoostFactor(client, guildId, userId, now = Date.now()) {
   const userData = await getEconomyData(client, guildId, userId, { joint: false });
   const settings = await getEconomySettings(guildId);
-  return boostFactor(userData, 'xp', now) * (100 + serverBoostPercent(settings, userData, 'xpPercent')) / 100;
+  // "Mnożnik XP x1.5" from /shop (services/club/clubShop.js).
+  const fromShop = Number(userData?.clubXpUntil) > now ? 1.5 : 1;
+  return boostFactor(userData, 'xp', now) * fromShop * (100 + serverBoostPercent(settings, userData, 'xpPercent')) / 100;
 }
 
 export { BOOST_FACTOR };
