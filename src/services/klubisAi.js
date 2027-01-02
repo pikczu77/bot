@@ -17,8 +17,8 @@ import { getFromDb, setInDb } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 import { findBannedWord, findSlur } from './automodService.js';
 
-export const DEFAULT_MODEL = 'claude-opus-5-6';
-export const DEFAULT_DAILY_LIMIT = 200;
+export const DEFAULT_MODEL = 'claude-sonnet-5-6';
+export const DEFAULT_DAILY_LIMIT = 400;
 // One member gets at most this part of the day's answers, so nobody uses them all up.
 const MEMBER_SHARE = 0.3;
 const MAX_TOKENS = 3000;

@@ -20,7 +20,7 @@ let answer = () => 'Hej!';
 let sent = 0;
 
 const reply = (text, extra = {}) => ({
-  id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text }],
+  id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-6', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text }],
   stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 }, ...extra,
 });
 
@@ -83,7 +83,7 @@ test('the request: model, effort, cached instructions, the talk before it', asyn
   await say(message(guild, own, ola, 'Ładna cb?'));
 
   const { body, headers } = asked.at(-1);
-  assert.equal(body.model, 'claude-opus-5-6');
+  assert.equal(body.model, 'claude-sonnet-5-6');
   assert.deepEqual(body.output_config, { effort: 'low' });
   for (const gone of ['temperature', 'top_p', 'top_k', 'thinking']) assert.ok(!(gone in body), gone);
   assert.equal(body.fallbacks, 'default');
