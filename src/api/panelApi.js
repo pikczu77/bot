@@ -124,6 +124,7 @@ import { cancelScheduledUnban, getTempbans, scheduleUnban } from '../services/mo
 import {
   EVENT_TYPES as ECONOMY_EVENT_TYPES, MAX_EVENT_MINUTES, MIN_EVENT_MINUTES, endEvent, nextAutoTime, startEvent,
 } from '../services/economyEvents.js';
+import { aiStatus } from '../services/klubisAi.js';
 import { MAX_CHANNELS as KLUBIS_MAX_CHANNELS, MAX_TALK_CHANNELS, getKlubisSettings, klubisSkills, saveKlubisSettings } from '../services/klubis.js';
 import { MAX_ENTRIES, MAX_TEXTS, TEXT_MAX, TITLE_MAX, getAnnouncer, newEntryId, saveAnnouncer, sendEntry } from '../services/announcer.js';
 import { MAX_RESPONDERS, getTagData, responderAnswers, setResponders } from '../services/tagService.js';
@@ -1875,6 +1876,7 @@ async function klubisView(guild) {
     talkChannels: (settings.talkChannels ?? []).filter((id) => guild.channels.cache.has(id)),
     responders: (responders ?? []).map((item) => ({ trigger: item.trigger, mode: item.mode || 'word', responses: responderAnswers(item) })),
     skills: klubisSkills(),
+    ai: await aiStatus(),
     name: guild.members.me?.displayName ?? null,
     limits: { responders: MAX_RESPONDERS, responses: RESPONDER_ANSWERS_MAX, trigger: RESPONDER_TRIGGER_MAX, response: RESPONDER_ANSWER_MAX, channels: KLUBIS_MAX_CHANNELS, talkChannels: MAX_TALK_CHANNELS },
   };

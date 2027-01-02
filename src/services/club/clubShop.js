@@ -9,6 +9,7 @@ import { guildStore, userError } from '../../utils/featureKit.js';
 import { logger } from '../../utils/logger.js';
 import { getEconomySettings, money, moneyPlain } from '../economySettings.js';
 import { spendMoney, withEconomyLock } from '../economyUpgrades.js';
+import { placeColorRoles } from './colorRoles.js';
 import { PURPLE, clubEmbed, inTime } from './look.js';
 import { endTempRoles, getTempRoles, saveTempRole, tempRoleOf } from './tempRoles.js';
 
@@ -84,7 +85,7 @@ export async function buyItem({ client, guild, member, itemId, word, now = Date.
   });
 }
 
-/** /kolor: a role only for this member in the picked colour, right under the staff so the nick really shows it. */
+/** /kolor: a role only for this member in the picked colour, above every rank that is not staff, so the nick really shows it (colorRoles.js). */
 export async function setNickColor({ guild, member, hex, now = Date.now() }) {
   const settings = await getEconomySettings(guild.id);
   // Boosters, supporters and the highest levels have it for as long as they hold the rank (`perk`).
@@ -93,13 +94,13 @@ export async function setNickColor({ guild, member, hex, now = Date.now() }) {
   if (!access) throw userError('Najpierw kup dostęp do własnego koloru nicku w `/shop`. Boosterzy i Wspierający mają go za darmo.');
   const color = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim())?.[1];
   if (!color) throw userError('Podaj kolor w zapisie HEX, na przykład `#2ecc71`.');
-  const above = guild.roles.cache.get(settings.clubShop?.colorBelow);
   const own = access.own ? guild.roles.cache.get(access.roleId) : null;
   // Black means "no colour" for Discord, so the darkest possible one goes in.
   const look = { name: `🎨 ${member.displayName}`.slice(0, 100), colors: { primaryColor: `#${color === '000000' ? '000001' : color}` }, reason: 'Własny kolor nicku' };
-  const role = own ? await own.edit(look) : await guild.roles.create({ ...look, permissions: [], ...(above ? { position: Math.max(1, above.position) } : {}) });
+  const role = own ? await own.edit(look) : await guild.roles.create({ ...look, permissions: [] });
   if (!member.roles.cache.has(role.id)) await member.roles.add(role, 'Własny kolor nicku');
   await saveTempRole(guild.id, { ...access, roleId: role.id, own: true });
+  await placeColorRoles(guild, now);
   return { role, until: access.perk ? null : access.until };
 }
 
@@ -115,6 +116,7 @@ export async function runClubShop(client, now = Date.now()) {
         if (!holder || !(clubShop?.colorRoles ?? []).some((id) => holder.roles.cache.has(id))) await saveTempRole(guild.id, { ...entry, until: 0 });
       }
       await endTempRoles(guild, { now, onEnd: async (entry) => !entry.perk && store.update(guild.id, (data) => { data.taken[entry.item] = Math.max(0, (Number(data.taken[entry.item]) || 0) - 1); }) });
+      await placeColorRoles(guild, now);
     } catch (error) {
       logger.warn(`Club shop of guild ${guild.id}: ${error.message}`);
     }

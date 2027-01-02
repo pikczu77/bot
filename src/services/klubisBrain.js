@@ -6,7 +6,7 @@
 // fact it does not have; real facts come from services/klubisFacts.js.
 
 import {
-  ANSWER_MAYBE, ANSWER_NO, ANSWER_YES, ASKED_NO, ASKED_TO_DO, ASKED_TO_SAY, ASKED_UNKNOWN, SAY_COMMANDS, ASKED_YES, BAD_WORDS, BEING_HIT, GAME_WORDS, HITTING_OTHERS, HIT_WORDS, QUESTION_PREPOSITIONS, KILL_WORDS, LIKE_TOUCHY, SAFE_LIKES, TOUCHY_WORDS, WONT_TOUCH, COMMANDS, FEELINGS, FILLERS, GOOD_WORDS, GREETINGS, HAVE_PERSON, INSULT_WORDS, JUST_CALLING, LEARNED,
+  ANIMAL_WORDS, NOT_KNOWN, UNSURE, UNSURE_WORDS, ANSWER_MAYBE, ANSWER_NO, ANSWER_YES, ASKED_NO, ASKED_TO_DO, ASKED_TO_SAY, ASKED_UNKNOWN, SAY_COMMANDS, ASKED_YES, BAD_WORDS, BEING_HIT, GAME_WORDS, HITTING_OTHERS, HIT_WORDS, QUESTION_PREPOSITIONS, KILL_WORDS, LIKE_TOUCHY, SAFE_LIKES, TOUCHY_WORDS, WONT_TOUCH, COMMANDS, FEELINGS, FILLERS, GOOD_WORDS, GREETINGS, HAVE_PERSON, INSULT_WORDS, JUST_CALLING, LEARNED,
   LONG_TEXT, NOT_PAST, ONE_WORD, PERSON_WORDS, SAID_INSULT,
   PAST_STEMS, PREPOSITIONS, PRONOUN_PAIRS, PRONOUNS, QUESTION_WORDS, RECALLED, SAID_ABOUT_ME, SAID_ABOUT_ME_BAD, SAID_ABOUT_ME_GOOD, SAID_ABOUT_SELF, SAID_OTHER,
   SAID_OTHER_BAD, SAID_OTHER_GOOD, STOPWORDS, VERB_GROUPS, WILL_NOT_REPEAT, ME_TO_YOU, NOT_VERB_AM, NOT_VERB_ASZ, WITH_ACCENTS, YOU_TO_ME,
@@ -125,19 +125,22 @@ function findVerb(words, from = 0) {
 }
 
 /**
- * A message Klubiś must not say back or agree with: 'touchy', 'hit' (someone hitting it or someone else), or null. Klubiś repeats words, so anybody
+ * A message Klubiś must not say back or agree with: 'touchy', 'unsure' (a pet's name or an innuendo, `before` = the talk so far), 'hit' (someone
+ * hitting it or someone else), or null. Klubiś repeats words, so anybody
  * could make it say anything otherwise. It only reads folded words, so it also misses things: the answers that agree are limited too (`SAFE_LIKES`).
  */
-export function touchyKind(text) {
+export function touchyKind(text, before = '') {
   const tokens = fold(text).split(' ').filter(Boolean);
   if (tokens.some((word) => TOUCHY_WORDS.test(word))) return /\bdzien dziecka\b/.test(tokens.join(' ')) ? null : 'touchy';
   if (/\bma (malego|duzego|malutkiego|wielkiego|krotkiego|dlugiego)\b|\b(rozmiar|dlugosc) (jego|jej)\b/.test(tokens.join(' '))) return 'touchy';
   if (tokens.some((word) => KILL_WORDS.test(word)) && !tokens.some((word) => GAME_WORDS.test(word))) return 'touchy';
+  if (tokens.some((word) => UNSURE_WORDS.test(word)) && ![...tokens, ...fold(before).split(' ')].some((word) => ANIMAL_WORDS.test(word))) return 'unsure';
   return tokens.some((word) => HIT_WORDS.test(word)) ? 'hit' : null;
 }
 
 /** The answer to such a message. Hitting is about Klubiś when it says "cię" or the message replies to Klubiś without naming anyone else. */
 export function touchyLine(kind, pick, text = '') {
+  if (kind === 'unsure') return pick(UNSURE, 'unsure');
   if (kind !== 'hit') return pick(WONT_TOUCH, 'wontTouch');
   return /\b(cie|ciebie|bota|bot)\b/.test(fold(text)) ? pick(BEING_HIT, 'beingHit') : pick(HITTING_OTHERS, 'hittingOthers');
 }
@@ -286,6 +289,8 @@ export function understand(parsed, { pick, random = Math.random, topic = null, c
 
   if (qSkill) {
     if (words.length < 2) return null;
+    // "Kto wynalazł żarówkę", "ile trzeba obsydianu": a real question. A joke in place of the answer reads like a wrong answer.
+    if (person === 'other' && words.length > 2 && (!catchSkill || catchSkill.id.startsWith('ask'))) return { line: pick(NOT_KNOWN, 'notKnown'), skillId: qSkill };
     const source = catchSkill?.id.startsWith('ask') || !catchSkill ? KLUBIS_SKILLS.find((skill) => skill.id === qSkill) : catchSkill;
     const line = pick(source.replies, source.id);
     return { line: random() < 0.6 ? `${echo}${line}` : line, skillId: qSkill };
@@ -293,7 +298,8 @@ export function understand(parsed, { pick, random = Math.random, topic = null, c
 
   // To Klubiś: "lubisz pizzę?" -> "Lubię pizzę? Pewnie!". The side stays the same for the same words.
   if (person === 'you') {
-    if (question || asks) {
+    // "Masz rodzeństwo", "grasz w cs": the verb first and no "?", still a question.
+    if (question || asks || (index === 0 && !parsed.negated && !parsed.past && ['have', 'like', 'play', 'know', 'want'].includes(group))) {
       // A yes to any words is how it got baited: only for what it can safely like.
       if (!safe) return { line: pick(ASKED_UNKNOWN, 'askedUnknown'), skillId: 'understood' };
       const side = sideOf(words.join(' '));

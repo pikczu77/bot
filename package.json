@@ -19,6 +19,7 @@
     "backup:drill": "node scripts/restore-drill.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@discordjs/rest": "^2.6.1",
     "@napi-rs/canvas": "1.0.11",
     "axios": "^1.15.2",

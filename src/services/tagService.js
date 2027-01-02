@@ -33,8 +33,20 @@ async function cached(map, guildId, load, fresh = false) {
 // bump adds new ones. Deleted in the panel = gone for good (the version stays).
 export const STARTER_VERSION = 1;
 
+// Lines already saved on a server that sent members to /komendy, which only the staff can use (2027-01-02). Changed once, word for word.
+const STARTER_TEXTS = 1;
+async function fixStarterTexts(guildId) {
+  return store.update(guildId, (current) => {
+    for (const entry of current.responders) {
+      if (Array.isArray(entry.responses)) entry.responses = entry.responses.map((text) => String(text).replaceAll('pokaże `/komendy`', 'pokaże `/pomoc`'));
+    }
+    current.starterTexts = STARTER_TEXTS;
+  });
+}
+
 async function loadTags(guildId) {
-  const data = await store.get(guildId);
+  let data = await store.get(guildId);
+  if ((Number(data.starterTexts) || 0) < STARTER_TEXTS) data = await fixStarterTexts(guildId);
   if ((Number(data.starterVersion) || 0) >= STARTER_VERSION) return data;
   return store.update(guildId, (current) => {
     const taken = new Set(current.responders.map((entry) => fold(entry.trigger)));

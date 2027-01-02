@@ -17,6 +17,8 @@ import { buildNotification } from '../src/services/notifications/youtube.js';
 import { progressOptions, recordProgress } from '../src/services/progress.js';
 import { boostInfoMessage } from '../src/services/serverBoost.js';
 import { setNickColor, runClubShop } from '../src/services/club/clubShop.js';
+import { placeColorRoles } from '../src/services/club/colorRoles.js';
+import { saveTempRole } from '../src/services/club/tempRoles.js';
 import { clubWork } from '../src/services/club/clubWork.js';
 import { evenMoney } from '../src/services/casino.js';
 
@@ -189,4 +191,41 @@ test('a film pings everyone when the setting says so, and only then', async () =
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('nick colours stand above every rank that is not staff, and nobody gets above the staff with them', async () => {
+  const guild = mockGuild(client, 'Kolory');
+  const names = [['Klub', 9], ['Admin', 8, 'BanMembers'], ['Helper', 7, 'ModerateMembers'], ['YouTuber', 6], ['Booster', 5], ['Aktywny', 4], ['Ola kolor', 3], ['Hela kolor', 2], ['Szef kolor', 1]];
+  const r = {};
+  for (const [name, position, right] of names) r[name] = mockRole(guild, name, { position, permissions: new PermissionsBitField(right ? [PermissionFlagsBits[right]] : []), managed: name === 'Booster', editable: name !== 'Booster' });
+  guild.members.me.roles.highest = { id: '1', position: 30, comparePositionTo: () => 1 };
+  const calls = [];
+  guild.roles.setPositions = async (list) => { calls.push(list); for (const { role: id, position } of list) guild.roles.cache.get(id).position = position; };
+  const ola = mockMember(guild, mockUser('ola'), { roles: [r.Booster, r.Aktywny, r['Ola kolor']] });
+  const hela = mockMember(guild, mockUser('hela'), { roles: [r.Helper, r['Hela kolor']] });
+  const boss = mockMember(guild, mockUser('szef'), { roles: [r.Klub, r['Szef kolor']] });
+  for (const [member, name] of [[ola, 'Ola kolor'], [hela, 'Hela kolor'], [boss, 'Szef kolor']]) await saveTempRole(guild.id, { userId: member.id, item: 'kolor', roleId: r[name].id, own: true, until: Date.now() + 1e9 });
+  const list = () => [...guild.roles.cache.values()].filter((one) => one.id !== guild.id).sort((a, b) => b.position - a.position).map((one) => one.name);
+
+  assert.equal(await placeColorRoles(guild), true);
+  assert.deepEqual(list(), ['Szef kolor', 'Klub', 'Admin', 'Hela kolor', 'Helper', 'Ola kolor', 'YouTuber', 'Booster', 'Aktywny']);
+  assert.ok(calls.flat().every(({ position }) => position < 30));
+  assert.equal(await placeColorRoles(guild), false, 'nothing to move, nothing sent');
+  assert.equal(calls.length, 1);
+
+  // A rank moved up later: fixed by the check of every minute.
+  r.Booster.position = 50 / 10 + 0.5;
+  r['Ola kolor'].position = 0.5;
+  await updateEconomySettings(guild.id, (data) => { data.clubShop.colorRoles = [r.Booster.id]; });
+  await runClubShop({ guilds: { cache: new Collection([[guild.id, guild]]) } });
+  assert.ok(list().indexOf('Ola kolor') < list().indexOf('Booster'));
+
+  // A refusal is not repeated every minute.
+  r['Ola kolor'].position = 0.5;
+  let refused = 0;
+  guild.roles.setPositions = async () => { refused += 1; throw new Error('Missing Permissions'); };
+  const now = Date.now();
+  assert.equal(await placeColorRoles(guild, now), false);
+  assert.equal(await placeColorRoles(guild, now + 60_000), false);
+  assert.equal(refused, 1);
 });

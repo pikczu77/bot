@@ -20,6 +20,10 @@
 //    asks about them. "Zapomnij o mnie" and /wipedata delete it; the switch `memory` stops it. Owner: "brac wszystkie informacje", server 16+.
 //
 // A sentence is read by services/klubisBrain.js, real questions are answered by services/klubisFacts.js.
+//
+// With a key in .env (since 2027-01-02) Claude writes the answers: services/klubisAi.js. Everything below still runs first and decides whether
+// to answer at all; its line is said when Claude cannot answer, and goes to Claude as a hint when it holds real data. Said without Claude
+// always: the helpline answer, "zapomnij o mnie", slurs, and what `klubisFact` marks as exact.
 
 import { mentionsRetired } from '../config/commands/clubEconomy.js';
 import { guildStore } from '../utils/featureKit.js';
@@ -32,6 +36,7 @@ import { findSlur } from './automodService.js';
 import { GREET_KNOWN } from '../config/klubisGrammar.js';
 import { MENTION_RE, cleanText, factsOf, fold, learnedLine, likeOf, likesTouchy, notebookLine, onlyCalls, parseSentence, plural, recalledLine, relationshipOf, safeLike, searchNotebook, touchyKind, touchyLine, understand, yearsOld } from './klubisBrain.js';
 import { klubisFact, noteChannelMessage } from './klubisFacts.js';
+import { aiReady, askClaude, inTurn, noteOwnAnswer, noteTalk } from './klubisAi.js';
 
 export { fold, likeOf };
 
@@ -43,6 +48,12 @@ const IMPORTANT_ANSWERS = new Set(['fact', 'aboutMe', 'learned', 'forget']);
 export const MAX_CHANNELS = 25;
 // A member who calls Klubiś gets at most one answer per this many ms.
 export const MEMBER_GAP_MS = 5_000;
+// On its own channel people write one message after another, and a dropped one looks like a bot that does not listen.
+const TALK_GAP_MS = 1_500;
+// Said as they are, also with Claude.
+const FIXED_ANSWERS = new Set(['crisis', 'forget']);
+// Lines with real data in them: Claude gets them as a hint.
+const DATA_ANSWERS = new Set(['fact', 'aboutMe', 'learned']);
 // A skill that answers without a call only looks at short messages: a word in a long sentence is not a greeting.
 const ALONE_MAX_WORDS = 8;
 const CACHE_MS = 30_000;
@@ -215,7 +226,7 @@ function aboutLine(member) {
 
 /** "Pizza czy burger?", "wybierz: kot, pies, chomik": one of the member's own options. Null when they are not short things to pick from. */
 export function choiceOf(raw, random = Math.random) {
-  const options = cleanText(raw).replace(/[?!.]+$/, '').replace(/^(a |no )?(wybierz|co wolisz|co lepsze|lepsze|wolisz|co bardziej)[\s:]*/iu, '')
+  const options = cleanText(raw).replace(/[?!.]+$/, '').replace(/^(a |no )?(wybierz|co wolisz|(kto|co|który|ktory|która|ktora) (jest )?(lepszy|lepsza|lepsze|gorszy|gorsze|fajniejszy|fajniejsze)|lepsze|wolisz|co bardziej)[\s:,]*/iu, '')
     .split(/\s+(?:czy|albo|lub)\s+|\s*,\s*/iu).map((option) => option.trim()).filter(Boolean);
   if (options.length < 2 || options.some((option) => option.length > CHOICE_MAX || option.split(' ').length > CHOICE_WORDS)) return null;
   const option = options[Math.floor(random() * options.length) % options.length];
@@ -262,23 +273,24 @@ function skillLine(skill, guildId, member, now, random, message, text) {
     const picked = choiceOf(message.content, random);
     if (picked) return picked;
   }
-  const line = pickFresh(skill.broad === 'topic' ? fittingLines(skill.replies, text) : skill.replies, guildId, skill.id, random);
+  const line = pickFresh(skill.broad === 'topic' || skill.id === 'who' ? fittingLines(skill.replies, text) : skill.replies, guildId, skill.id, random);
   return skill.id === 'flirt' ? flirtLine(skill, message, text, line) : line;
 }
 
 /**
  * What Klubiś says to this message, or null: { line, skillId, followUp, facts, silent }. Pure apart from the breaks it reads and sets.
  * `silent`: an ordinary answer the chance held back; what it learned is still kept. `roll` draws that chance (tests pass their own).
+ * `gapMs`: the break between two answers to one member (default by the channel).
  * `talk` = the talk it continues, `member` = what it remembers about the member, `remembers` = it may learn, `fact` = a real answer found.
  */
-export function klubisAnswer(message, settings, { now = Date.now(), random = Math.random, roll = random, talk = null, member = null, remembers = false, fact = null } = {}) {
+export function klubisAnswer(message, settings, { now = Date.now(), random = Math.random, roll = random, talk = null, member = null, remembers = false, fact = null, gapMs = null } = {}) {
   const raw = String(message.content ?? '');
   const text = fold(raw.replace(MENTION_RE, ' ')).replace(NAME_RE_G, ' ').replace(/\s+/g, ' ').trim();
   const guildId = message.guild.id;
 
   if (isCalled(message, settings)) {
     const key = `${guildId}:${message.author.id}`;
-    if (now - (memberLast.get(key) ?? 0) < MEMBER_GAP_MS) return null;
+    if (now - (memberLast.get(key) ?? 0) < (gapMs ?? (inTalkChannel(settings, message.channel) ? TALK_GAP_MS : MEMBER_GAP_MS))) return null;
     memberLast.set(key, now);
     const answer = calledAnswer(message, raw, text, guildId, { now, random, talk, member, remembers, fact });
     const skill = KLUBIS_SKILLS.find((item) => item.id === answer.skillId);
@@ -304,7 +316,8 @@ function calledAnswer(message, raw, text, guildId, { now, random, talk, member, 
     if (fact) return { line: fact, skillId: 'fact' };
     const pick = (lines, list) => pickFresh(lines, guildId, list, random);
     // Before anything that repeats or agrees. The helpline answer and a sad reply stay first.
-    const touchy = touchyKind(text);
+    const before = [talk?.asked, talk?.said, ...(member?.said ?? []), ...(member?.notes ?? [])].filter(Boolean).join(' ');
+    const touchy = touchyKind(text, before);
     const serious = touchy ? findSkill(text, raw) : null;
     if (touchy && !serious?.serious) return { line: touchyLine(touchy, pick, text), skillId: 'unknown' };
     const follow = talk && text ? followUp(text, talk, guildId, random) : null;
@@ -394,17 +407,24 @@ export async function handleKlubisMessage(message, { prefix = '!', now, random, 
 
   const at = now ?? Date.now();
   const called = isCalled(message, settings);
+  const whole = inTalkChannel(settings, message.channel);
+  if (called) noteTalk(message, at);
+  // A picture or a sticker alone on its own channel is not a call: "Co trzeba?" under a photo made no sense.
+  const wordless = whole && !String(message.content ?? '').trim() && !(settings.mentions && callsKlubis(message));
+  const useAi = called && await aiReady(message.author.id, at);
+  if (wordless && !useAi) return false;
   const remembers = called && settings.memory !== false;
   const talk = called ? talkFor(message, at) : null;
   const memory = remembers ? (await memoryStore.get(message.guild.id)).members : null;
   const member = memory?.[message.author.id] ?? null;
   noteChannelMessage(message);
   const text = called ? fold(String(message.content ?? '').replace(MENTION_RE, ' ')).replace(NAME_RE_G, ' ').replace(/\s+/g, ' ').trim() : '';
-  const fact = text && !touchyKind(text) ? await klubisFact(message, text, { now: at, random, memoryOf: async (id) => memory?.[id] ?? null }).catch((error) => {
+  const info = {};
+  const fact = text && !touchyKind(text) ? await klubisFact(message, text, { now: at, random, info, memoryOf: async (id) => memory?.[id] ?? null }).catch((error) => {
     logger.warn(`Klubis fact failed in guild ${message.guild.id}: ${error.message}`);
     return null;
   }) : null;
-  const answer = klubisAnswer(message, settings, { now: at, random, roll, talk, member, remembers, fact });
+  const answer = klubisAnswer(message, settings, { now: at, random, roll, talk, member, remembers, fact, gapMs: useAi && whole ? 0 : null });
   if (!answer) return false;
   if (answer.silent) {
     // Not answered this time, but what the member said about themselves is still kept.
@@ -412,22 +432,39 @@ export async function handleKlubisMessage(message, { prefix = '!', now, random, 
     return false;
   }
 
-  const content = fill(answer.line, message, talk, member).slice(0, 2000);
-  const wait = delayMs ?? (process.env.NODE_ENV === 'test' ? 0 : Math.min(2500, 600 + content.length * 25));
-  if (wait > 0) {
-    await message.channel?.sendTyping?.().catch(() => {});
-    await sleep(wait);
-  }
-  try {
-    const sent = await message.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
-    rememberTalk(message, sent, answer, content, talk, at);
-    if (called && answer.skillId === 'forget') await forgetKlubisMember(message.guild.id, message.author.id);
-    else if (remembers) await noteMember(message.guild.id, message.author.id, answer.facts, at);
-    return true;
-  } catch (error) {
-    logger.warn(`Klubis answer not sent in guild ${message.guild.id}: ${error.message}`);
-    return false;
-  }
+  const ready = fill(answer.line, message, talk, member).slice(0, 2000);
+  const say = async (content, { typed = false } = {}) => {
+    const wait = typed ? 0 : delayMs ?? (process.env.NODE_ENV === 'test' ? 0 : Math.min(2500, 600 + content.length * 25));
+    if (wait > 0) {
+      await message.channel?.sendTyping?.().catch(() => {});
+      await sleep(wait);
+    }
+    try {
+      const sent = await message.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
+      rememberTalk(message, sent, answer, content, talk, at);
+      if (called) noteOwnAnswer(message, sent, content, at);
+      if (called && answer.skillId === 'forget') await forgetKlubisMember(message.guild.id, message.author.id);
+      else if (remembers) await noteMember(message.guild.id, message.author.id, answer.facts, at);
+      return true;
+    } catch (error) {
+      logger.warn(`Klubis answer not sent in guild ${message.guild.id}: ${error.message}`);
+      return false;
+    }
+  };
+  const fixed = info.exact || FIXED_ANSWERS.has(answer.skillId) || Boolean(findSlur(String(message.content ?? ''), PRESET_SLURS));
+  if (!useAi || fixed) return say(ready);
+
+  const skill = KLUBIS_SKILLS.find((item) => item.id === answer.skillId);
+  const hint = DATA_ANSWERS.has(answer.skillId) || skill?.important ? ready : null;
+  const wrote = await inTurn(message.channelId, async () => {
+    await message.channel?.sendTyping?.()?.catch?.(() => {});
+    const reply = await askClaude(message, { now: at, whole, member, hint, talk });
+    // Silence only on its own channel: who calls Klubiś by name or a mention gets an answer.
+    if (reply?.silent && whole && !callsKlubis(message)) return false;
+    return say(reply?.line ?? ready, { typed: Boolean(reply?.line) });
+  });
+  if (!wrote && remembers) await noteMember(message.guild.id, message.author.id, answer.facts, at);
+  return Boolean(wrote);
 }
 
 /** For the panel: what Klubiś can do by itself, with an example and one answer. */

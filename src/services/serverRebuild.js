@@ -699,7 +699,7 @@ async function wireModules(client, guild, { roles, channels, before, attempt }) 
     data.workCode = true;
     data.currency.forms = [...COIN_FORMS];
     data.clubShop = {
-      roles: { business: roles.business, rich: roles.rich, advisor: roles.advisor }, colorBelow: roles.active ?? null, zoneChannelId: c.supporterChat ?? null,
+      roles: { business: roles.business, rich: roles.rich, advisor: roles.advisor }, zoneChannelId: c.supporterChat ?? null,
       colorRoles: [...paid.map(({ role }) => role.id), ...LEVEL_ROLES.filter((entry) => entry.level >= COLOR_LEVEL).map((entry) => roles[`level${entry.level}`])].filter(Boolean),
     };
     data.income = { earnings: paid.map(({ role, percent }) => ({ roleId: role.id, percent })), autoRoleId: roles.business ?? null, bonuses: ROLES.filter((spec) => spec.bonus && roles[spec.key]).map((spec) => ({ roleId: roles[spec.key], percent: spec.bonus })), roles: [

@@ -209,7 +209,7 @@ export const NAMED = [
   ['=gpu|karta graficzn', 'Karta graficzna rysuje obraz, gry bez niej cierpią 🎮'],
   ['=vpn', 'VPN zakrywa twój adres IP, przesyłając ruch przez inny serwer 🛡️'],
   ['=html', 'HTML to język, w którym pisze się strony internetowe 🌐'],
-  ['=ai|sztuczna inteligencj', 'AI to programy, które uczą się na danych. Ja nie jestem AI, mam gotowe zdania i dużo chęci 🤖'],
+  ['=ai|sztuczna inteligencj', 'AI to programy, które uczą się na danych, na przykład czaty piszące jak ludzie 🤖'],
 
   // Minecraft mobs and things
   ['creeper', 'Creeper to zielony mob, który podchodzi i wybucha. Boi się kotów 💥'],
@@ -227,7 +227,7 @@ export const NAMED = [
   ['aksolotl', 'Aksolotl żyje w jaskiniach, pomaga pod wodą w walce z mobami 🦎'],
   ['netheryt', 'Netheryt to najlepszy materiał w grze. Ulepszasz nim diamentowe rzeczy na stole kowalskim 🔥'],
   ['redstone', 'Redstone to prąd w Minecrafcie: robisz nim drzwi, pułapki i maszyny ⚡'],
-  ['nether', 'Nether to wymiar ognia i lawy. Wchodzisz przez portal z obsydianu 🔥'],
+  ['=nether|=netheru|=netherze|=netherem|=netherowi', 'Nether to wymiar ognia i lawy. Wchodzisz przez portal z obsydianu 🔥'],
   ['=end|kres', 'End to wymiar ze Smokiem Endu i Elytrami. Wejście jest w twierdzy 🌌'],
   ['beacon', 'Beacon daje efekty w okolicy. Stawiasz go na piramidzie z bloków żelaza, złota, diamentów albo szmaragdów ✨'],
   ['elytr', 'Elytry to skrzydła do szybowania. Fajerwerki dają im napęd 🪂'],

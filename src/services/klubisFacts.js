@@ -63,6 +63,11 @@ const WORD_OPERATORS = { razy: '*', x: '*', '×': '*', plus: '+', dodac: '+', do
 /** "ile to 2+2*2", "policz 15 razy 3": the answer, or null. Only when asked: a bare "2 3" in a sentence is not a sum. */
 export function sumOf(raw) {
   const text = String(raw ?? '').replace(MENTION_RE, ' ').replace(/klubi[sś]\p{L}*/giu, ' ').replace(/\s+/g, ' ').trim().toLocaleLowerCase('pl');
+  const part = /(\d+(?:[.,]\d+)?)\s*(?:%|procent)\s*(?:z|od)\s*(\d+(?:[.,]\d+)?)/.exec(text);
+  if (part) {
+    const [percent, of] = [part[1], part[2]].map((value) => Number(value.replace(',', '.')));
+    return `${part[1]}% z ${part[2]} to ${(percent * of / 100).toLocaleString('pl-PL', { maximumFractionDigits: 4 })} 🧮`;
+  }
   if (!/\b(ile|policz|oblicz)\b/.test(fold(text)) && !/^[\d\s.,+*/:x×()-]+[=?]*$/.test(text)) return null;
   const match = /-?\d+(?:[.,]\d+)?(?:\s*(?:[-+*/:x×]|razy|plus|dodac|dodać|minus|odjac|odjąć|podzielic na|podzielić na|przez)\s*-?\d+(?:[.,]\d+)?)+/.exec(text);
   if (!match) return null;
@@ -96,7 +101,10 @@ const easter = (year) => {
   const month = Math.floor((d + e - 7 * m + 114) / 31);
   return [month - 1, ((d + e - 7 * m + 114) % 31) + 1];
 };
+/** The last day of school: the first Friday after 20 June. */
+const schoolEnds = (year) => [5, 21 + ((5 - new Date(Date.UTC(year, 5, 21)).getUTCDay() + 7) % 7)];
 const DATES = [
+  [/\bwakacj\w*\b/, 'wakacji', schoolEnds],
   [/\b(swiat|swieta|swieto|wigili\w*|bozego narodzenia|gwiazdk\w*)\b/, 'Wigilii', () => [11, 24]],
   [/\b(sylwester\w*)\b/, 'Sylwestra', () => [11, 31]],
   [/\b(nowego roku|nowy rok)\b/, 'Nowego Roku', () => [0, 1]],
@@ -111,10 +119,15 @@ const DATES = [
 /** "Ile dni do świąt?": counted in Polish time. */
 function daysTo(text, now) {
   if (!/\b(ile|kiedy|za ile)\b/.test(text)) return null;
+  if (/\b(do|kiedy) weekend\w*\b/.test(text)) {
+    const left = (6 - new Date(new Date(now).toLocaleString('en-US', { timeZone: TIME_ZONE })).getDay() + 7) % 7;
+    return left === 0 || left === 6 ? 'Weekend właśnie trwa! 🎉' : `Do soboty ${plural(left, 'został', 'zostały', 'zostało')} ${left} ${plural(left, 'dzień', 'dni', 'dni')} 📅`;
+  }
   const found = DATES.find(([match]) => match.test(text));
   if (!found) return null;
   const warsaw = new Date(new Date(now).toLocaleString('en-US', { timeZone: TIME_ZONE }));
   const today = Date.UTC(warsaw.getFullYear(), warsaw.getMonth(), warsaw.getDate());
+  if (found[1] === 'wakacji' && today > Date.UTC(warsaw.getFullYear(), ...schoolEnds(warsaw.getFullYear())) && warsaw.getMonth() < 8) return 'Wakacje właśnie trwają! ☀️';
   let [month, day] = found[2](warsaw.getFullYear());
   let target = Date.UTC(warsaw.getFullYear(), month, day);
   if (target < today) {
@@ -192,28 +205,32 @@ function channelSummary(message) {
 
 const hashPercent = (text) => [...text].reduce((sum, char) => Math.imul(sum ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261) % 101;
 
-/** The answer to a question about real data, or null. `memoryOf(userId)` reads what Klubiś remembers about a member. */
-export async function klubisFact(message, text, { now = Date.now(), random = Math.random, memoryOf = async () => null } = {}) {
+/**
+ * The answer to a question about real data, or null. `memoryOf(userId)` reads what Klubiś remembers about a member. `info.exact` is set when
+ * the line must be said as it is (a dice roll, a reminder that was set, a quiz question): klubisAi.js never words those again.
+ */
+export async function klubisFact(message, text, { now = Date.now(), random = Math.random, memoryOf = async () => null, info = {} } = {}) {
   const { guild, author, client } = message;
+  const exact = (line) => { info.exact = true; return line; };
   // The question a quiz or the question of the day pays for: no help with that one.
   const running = runningQuestion(guild.id);
   const live = [running && QUIZ_QUESTIONS[running.index]?.q, await openTriviaQuestion(guild.id, now)].filter(Boolean);
-  if (live.some((question) => asksLiveQuestion(text, question))) return 'Teraz trwa to pytanie, nie podpowiadam 🤐';
+  if (live.some((question) => asksLiveQuestion(text, question))) return exact('Teraz trwa to pytanie, nie podpowiadam 🤐');
 
   const sum = sumOf(message.content);
-  if (sum) return sum;
+  if (sum) return exact(sum);
 
   // Things it can really do.
-  if (/^(a |no )?(czy )?(mozesz )?(przypomnij|mi przypomniec|przypomniec)\b/.test(text)) return setReminder(message, text);
-  if (/\b(rzuc|rzut|rzucisz|rzucaj)\b.*\b(kostk\w*|kosc\w*)\b|^kostka$/.test(text)) return `🎲 Wypadło ${Math.floor(random() * 6) + 1}`;
-  if (/\b(rzuc|rzut|rzucisz|rzucaj)\b.*\bmonet\w*\b|\borzel czy reszka\b|^moneta$/.test(text)) return `🪙 ${random() < 0.5 ? 'Orzeł' : 'Reszka'}`;
+  if (/^(a |no )?(czy )?(mozesz )?(przypomnij|mi przypomniec|przypomniec)\b/.test(text)) return exact(setReminder(message, text));
+  if (/\b(rzuc|rzut|rzucisz|rzucaj)\b.*\b(kostk\w*|kosc\w*)\b|^kostka$/.test(text)) return exact(`🎲 Wypadło ${Math.floor(random() * 6) + 1}`);
+  if (/\b(rzuc|rzut|rzucisz|rzucaj)\b.*\bmonet\w*\b|\borzel czy reszka\b|^moneta$/.test(text)) return exact(`🪙 ${random() < 0.5 ? 'Orzeł' : 'Reszka'}`);
   if (/\b(wylosuj|losuj|podaj|daj)\b.*\b(liczb\w*|numer\w*)\b/.test(text)) {
     const range = /\bod (\d{1,9}) do (\d{1,9})\b/.exec(text);
     const [low, high] = range ? [Number(range[1]), Number(range[2])] : [1, 100];
     if (high <= low) return 'Od większej do mniejszej? Tak się nie da 😅';
-    return `🎲 ${low + Math.floor(random() * (high - low + 1))}`;
+    return exact(`🎲 ${low + Math.floor(random() * (high - low + 1))}`);
   }
-  if (/\b(ile|na ile) procent\b/.test(text)) return `Na ${hashPercent(text)}%. Moje bity tak mówią 📊`;
+  if (/\b(ile|na ile) procent\b/.test(text)) return exact(`Na ${hashPercent(text)}%. Moje bity tak mówią 📊`);
   const days = daysTo(text, now);
   if (days) return days;
   if (/\bkiedy (tu )?(dolaczyl\w*|przyszedl\w*|przyszla\w*|wszedl\w*|weszla\w*)\b|\bod kiedy (tu )?jestem\b/.test(text) && message.member?.joinedAt) {

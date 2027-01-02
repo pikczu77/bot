@@ -148,8 +148,7 @@ test('/crypto: real prices or no trade, 1% fee on a sale, no money out of nothin
 test('/shop: typed confirmation, stock, time, longer time for the same thing, the piece comes back', async () => {
   const { guild, person, walletOf } = await town('Sklep');
   const rich = mockRole(guild, 'Bogacz');
-  const active = mockRole(guild, 'Aktywny', { position: 30 });
-  await updateEconomySettings(guild.id, (data) => { data.clubShop = { roles: { rich: rich.id }, colorBelow: active.id }; });
+  await updateEconomySettings(guild.id, (data) => { data.clubShop = { roles: { rich: rich.id } }; });
   const ola = await person('ola', 60_000);
   const poor = await person('jan', 10);
   const buy = (member, itemId, word = 'Kupuję', now = NOON) => pl(() => buyItem({ client, guild, member, itemId, word, now }));

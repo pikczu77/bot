@@ -125,9 +125,9 @@ const QA = [
   [/\b(kiedy|o ktorej|bedzie|jest)\b.*\b(live\w*|lajw\w*|stream\w*|transmisj\w*)\b/,
     'Live’y Pikczu ogłasza na YouTube, włącz dzwoneczek: <https://youtube.com/@Pikczu77> 🔔'],
   [/^(a |no )?co (ty )?(umiesz|potrafisz)( robic| zrobic)?$/,
-    'Odpowiadam na pytania o serwer: kasa, poziomy, boost, kanały, kary 🤖 Pamiętam, co o sobie piszesz, rzucam kostką, przypominam i liczę. Komendy: `/komendy`'],
+    'Odpowiadam na pytania o serwer: kasa, poziomy, boost, kanały, kary 🤖 Pamiętam, co o sobie piszesz, rzucam kostką, przypominam i liczę. Komendy: `/pomoc`'],
   [/\bjakie (sa |masz |tu )?(komendy|polecenia)\b|\bjak (uzywac|korzystac z|uzyc) (bota|komend)\b|\bco (sie )?(tu |tutaj )(sie )?robi\b|\bco (tu |tutaj )?(mozna|da sie) (tu |tutaj )?(robic|porobic)\b/,
-    'Wszystkie komendy pokaże `/komendy` 📋 Na start: `/work`, `/collect`, `/poziom`, a dla zabawy `/wordle` i `/roulette`.'],
+    'Wszystkie komendy pokaże `/pomoc` 📋 Na start: `/work`, `/collect`, `/poziom`, a dla zabawy `/wordle` i `/roulette`.'],
   [/\bjakie (sa )?(tu )?(zasady|reguly)\b|\bco (jest )?(zakazane|zabronione)\b|\bczego nie (wolno|mozna)\b/,
     (message) => `Zasady są na ${ruleChannel(message)} 📜 W skrócie: bez wyzwisk, spamu i reklam.`],
   [/\bco nowego\b.*\b(bot\w*|klubis\w*|serwer\w*|dc|discord\w*)\b|\bjakie (sa )?nowosci\b|\bco (nowego )?(dodaliscie|dodales|dodal|zmieniliscie|zmieniles)\b/, (message) => {
@@ -213,7 +213,7 @@ async function boostAnswer(message, text, asks) {
   }
   if (BOOST_ME.test(text)) {
     const since = message.member?.premiumSince;
-    return since ? `Boostujesz od ${dateOf(since)} 💎 Dzięki! Twoje nagrody: \`/booster info\`` : 'Teraz nie boostujesz. Co daje boost: `/booster info` 💎';
+    return since ? `Boostujesz od ${dateOf(since)} 💎 Dzięki! Masz 1.3x zarobków i XP, więcej z \`/collect\` i własny kolor: \`/kolor\`` : 'Teraz nie boostujesz. Zapytaj mnie „co daje boost” 💎';
   }
   if (BOOST_COST.test(text)) return 'Boost kupujesz w Discordzie: Nitro ma w cenie 2 boosty, sam boost też da się dokupić. Cenę pokaże Discord przy „Boost serwera” 💎';
   if (BOOST_COUNT.test(text) && !BOOST_PERKS.test(text) && Number.isInteger(guild.premiumSubscriptionCount)) {
@@ -236,7 +236,7 @@ async function boostAnswer(message, text, asks) {
     boost.eventMinutes > 0 ? `${boost.eventMinutes} min podwójnej kasy dla wszystkich` : null,
     'dwie odznaki',
   ].filter(Boolean);
-  return `Za boost dostajesz: ${perks.join(', ')} 💎 Wszystko: \`/booster info\``;
+  return `Za boost dostajesz: ${perks.join(', ')} 💎`;
 }
 
 function channelAnswer(message, text) {

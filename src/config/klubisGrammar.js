@@ -103,7 +103,7 @@ export const QUESTION_PREPOSITIONS = new Set(['na', 'w', 'we', 'do', 'z', 'ze', 
 export const COMMANDS = {
   zrob: 'zrobić', napisz: 'napisać', powiedz: 'powiedzieć', pokaz: 'pokazać', daj: 'dać', idz: 'iść', przestan: 'przestać', wybierz: 'wybrać', wymysl: 'wymyślić',
   wytlumacz: 'wytłumaczyć', sprawdz: 'sprawdzić', znajdz: 'znaleźć', narysuj: 'narysować', kup: 'kupić', zbuduj: 'zbudować', policz: 'policzyć', przynies: 'przynieść',
-  pomoz: 'pomóc', ugotuj: 'ugotować', naucz: 'nauczyć', zapytaj: 'zapytać', odpowiedz: 'odpowiedzieć', opowiedz: 'opowiedzieć', zgadnij: 'zgadnąć', pomysl: 'pomyśleć', usun: 'usunąć', wylacz: 'wyłączyć', wlacz: 'włączyć',
+  odpisz: 'odpisać', pomoz: 'pomóc', ugotuj: 'ugotować', naucz: 'nauczyć', zapytaj: 'zapytać', odpowiedz: 'odpowiedzieć', opowiedz: 'opowiedzieć', zgadnij: 'zgadnąć', pomysl: 'pomyśleć', usun: 'usunąć', wylacz: 'wyłączyć', wlacz: 'włączyć',
 };
 
 // Folded beginnings of words that make a sentence sound good or bad.
@@ -119,6 +119,18 @@ export const STOPWORDS = new Set([
 // Klubiś says a member's words back, so it can be baited: "lubisz małe dzieci?" got "Czy lubię małe dzieci? Pewnie, że tak" on the live server.
 // A message with one of these beginnings of a folded word is never said back or agreed with, also with the server at 16+. Add to this list freely.
 export const TOUCHY_WORDS = /^(gej|gejem|lesb|homo|trans$|transk|dzieci|dzieck|dzieciak|malolat|nieletn|podlot|przedszkol|podstawowk|gimb|pedof|pedal|gwalc|gwalt|molest|seks|sex|nago$|nagi[ea]?$|nude|porn|kutas|cipk|cipa|ruchac|ruchan|hitler|nazi|faszys|holokaust|oswiecim|auschwitz|zyd|murzyn|czarnuch|cygan|rasis|rasiz|kkk|tusk|kaczynsk|nawrock|mentzen|putin|zelensk|trump|biden|narkot|dragi$|dragow|kokain|heroin|mefedron|amfetamin|marihuan|ziolo$|alkohol|wodk|piwo$|piwa$|papieros|wape$|vape$|papiez|2137|terror|zamach|bomb|kazirod|tortur|dzga|udus|podpal|otru)/;
+// A cat's name or a joke about something else: it depends on the talk (owner, 2027-01-02, "Pusia"). With an animal in the message or in the talk
+// before it these are names, otherwise Klubiś says neither yes nor the word.
+export const UNSURE_WORDS = /^(pusi[aeuo]?|pusie|pusiu|pusio|pusieczk\w*|kicia|kici|cycus\w*|ptaszek|ptaszka)$/;
+export const ANIMAL_WORDS = /^(kot|kotk|kocic|kociak|koci|pies$|psa$|psem$|psy$|piesk|suczk|zwierz|chomik|krolik|papug|swink|miau|mrucz|drapi|karm|kuwet|weteryn|smycz|futr)/;
+export const UNSURE = ['Jeśli to kot, poproszę zdjęcie 🐈 Jeśli nie, zmieńmy temat.', 'Brzmi jak imię dla kota i tej wersji się trzymam 🐈', 'Mówimy o zwierzaku, prawda? 🐾', 'Zakładam, że to jakiś futrzak 🐾'];
+
+// A question about the world that nothing here knows: said honestly. The old lines made things up ("ile obsydianu" got "64").
+export const NOT_KNOWN = [
+  'Tego nie wiem, a zmyślać nie będę 😅', 'Nie mam tego w notesie 📓 Zapytaj na czacie, ktoś pewnie wie.', 'Tu mnie masz, nie wiem. Spróbuj innymi słowami 🤔',
+  'Nie wiem. Najlepiej znam Minecrafta, szkołę i ten serwer ⛏️', 'Nie mam pojęcia, serio 🤷', 'Tej odpowiedzi nie znam. Jak się dowiesz, daj znać 👀', 'Pas, to ponad moją wiedzę 📚',
+  'Nie wiem, ale sam jestem ciekawy 👂', 'Tego mnie Pikczu nie nauczył 📓', 'Nie znam odpowiedzi. Wolę to powiedzieć, niż strzelać 🎯',
+];
 // Only a problem about people: "jak zabić smoka" is a normal question here.
 export const KILL_WORDS = /^(zabi|zabic|zabij|morder|morduj|zamorduj)/;
 export const GAME_WORDS = /^(creeper|smok|zombi|szkielet|pajak|wither|warden|mob|enderman|villager|wiesniak|piglin|ghast|boss|gracz|krow|swini|owc|kurczak|npc|przeciwnik|wrog|minecraft|=?mc$|pvp|gta|cs$)/;

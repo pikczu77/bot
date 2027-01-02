@@ -74,7 +74,7 @@ export const KLUBIS_SKILLS = [
   },
   {
     id: 'sad', label: 'Smutek', example: 'Klubiś, smutno mi', serious: true,
-    match: /\b(smutno|smutny|smutna)\b|\b(jest mi|czuje sie) zle\b|\bmam (dosc|dola)\b|\bplacze\b|\bnikt mnie nie lubi\b|\b(zly|slaby|beznadziejny) dzien\b|\b(umarl|umarla|zmarl|zmarla)\b(?! ze smiechu)|\bnie zyje\b|\bpogrzeb\w*\b/,
+    match: /\b(smutno|smutny|smutna)\b|\b(jest mi|czuje sie) zle\b|\bmam (dosc|dola)\b|\bplacze\b|\bnikt mnie nie lubi\b|\b(zly|slaby|beznadziejny) dzien\b|\b(umarl|umarla|zmarl|zmarla|zdechl|zdechla|uspilismy|uspili)\b(?! ze smiechu)|\bnie zyje\b|\bpogrzeb\w*\b/,
     replies: [
       'Przykro mi, {user} 💜 Chcesz o tym pogadać z kimś z serwera?',
       'Każdy ma gorsze dni. Ten też minie 💜',
@@ -86,6 +86,80 @@ export const KLUBIS_SKILLS = [
       'Bardzo mi przykro 💜 Jestem tu, gdyby trzeba było pogadać.',
       'Może partyjka `/wisielec` z kimś z czatu? Czasem pomaga oderwać myśli 🎯',
     ],
+  },
+  {
+    // "Ładna cb?", "czyli ładna?": a verdict on someone it cannot see was a coin toss ("Stawiam na nie").
+    id: 'looks', label: 'Ładne?', example: 'ładna co nie?',
+    match: /^(a |no |to |i |ale |czyli |wiec )*(jest |ona |on |to )*(ladn[aye]|piekn[aye]|sliczn[aye]|brzydk[aie]|fajn[aye]|slodk[aie]|przystojny)( jest| ona| on| to)*( cb| co| nie| no nie| prawda| wedlug ciebie| twoim zdaniem| ciebie| co ty na to)+$|^(czyli|a|wiec) (jest )?(ladn[aye]|piekn[aye]|sliczn[aye]|fajn[aye])( jest)?$/,
+    replies: [
+      'Nie widzę stąd, ale wierzę ci na słowo 😄',
+      'Skoro tak mówisz, to pewnie tak 👍',
+      'Ja nie oceniam, ale fajnie, że ci się podoba 😊',
+      'Oczy mam tylko na obrazku, więc zaufam twoim 👀',
+      'Trudno mi powiedzieć, widzę tylko tekst 🤷',
+    ],
+  },
+  {
+    id: 'birthday', label: 'Urodziny', example: 'mam dzisiaj urodziny',
+    match: /\bmam (dzis |dzisiaj |teraz )?urodziny\b|\b(dzis|dzisiaj) (sa |mam )?(moje )?urodziny\b/,
+    replies: [
+      'Wszystkiego najlepszego, {user}! 🎂 Ustaw datę w `/urodziny ustaw`, to za rok przypomnę się sam',
+      'Sto lat, {user}! Spełnienia marzeń i samych diamentów 💎🎉',
+      'O, święto! Najlepszego, {user} 🥳 Jest tort?',
+    ],
+  },
+  {
+    id: 'badGrade', label: 'Słaba ocena', example: 'dostałem jedynkę',
+    match: /\b(dostal(em|am)|mam|zlapal(em|am)) (dzis |dzisiaj |znowu )?(jedynk\w*|pale|lufe|dwoj\w*|1 z|2 z)\b|\b(oblal(em|am)|nie zdal(em|am))\b/,
+    replies: [
+      'Bywa, jedna ocena to nie koniec świata. Da się poprawić? 💪',
+      'Oj. Zapytaj o poprawę od razu, nauczyciele to lubią 📚',
+      'Szkoda. Z czego? Może wytłumaczy ci ktoś z czatu 🙋',
+      'Najgorsze za tobą. Następna będzie lepsza ☀️',
+    ],
+  },
+  {
+    id: 'goodGrade', label: 'Dobra ocena', example: 'dostałem piątkę',
+    match: /\b(dostal(em|am)|mam) (dzis |dzisiaj )?(piatk\w*|szostk\w*|5 z|6 z|100 procent)\b|\bzdal(em|am)\b/,
+    replies: ['Brawo, {user}! Należał się odpoczynek 🎉', 'No i pięknie 💪 Z czego?', 'Szacun! Widać, że była robota 👏'],
+  },
+  {
+    id: 'fight', label: 'Kłótnia', example: 'pokłóciłem się z kumplem',
+    match: /\b(poklocil(em|am)|pokloc\w*|klocimy|obrazil(a|)) (sie|na mnie)\b|\bzerwal(a|) ze mna\b|\bprzestal(a|) sie odzywac\b/,
+    replies: [
+      'Przykro mi 💜 Daj sobie chwilę, a potem napisz spokojnie, co cię zabolało.',
+      'Ciężka sprawa. Często pomaga zwykłe „możemy pogadać?” 🤝',
+      'Oj. A wiesz, o co tak naprawdę poszło? Od tego warto zacząć 💬',
+      'Trzymaj się 💜 Jak emocje opadną, łatwiej się dogadać.',
+    ],
+  },
+  {
+    id: 'sleepless', label: 'Nie mogę zasnąć', example: 'nie mogę zasnąć',
+    match: /\bnie moge (zasnac|spac|usnac)\b|\bnie chce mi sie spac\b/,
+    replies: [
+      'Odłóż telefon na pół godziny i przewietrz pokój. Serio działa 😴',
+      'Spróbuj oddychać powoli: 4 sekundy wdech, 6 wydech 🌙',
+      'To chyba pora odłożyć ekran. Ja popilnuję czatu 🌙',
+    ],
+  },
+  {
+    id: 'exam', label: 'Sprawdzian', example: 'mam jutro sprawdzian',
+    match: /\bmam (jutro |dzis |dzisiaj |w \w+ |zaraz )?(sprawdzian|kartkowk|klasowk|egzamin|matur|test)\w*\b/,
+    replies: [
+      'Powodzenia! Powtórz dziś najważniejsze i idź wcześniej spać 📚',
+      'Z czego? Zapytaj mnie o wzór albo datę, może akurat wiem 🧠',
+      'Dasz radę 💪 Lepiej godzina teraz niż trzy w nocy.',
+    ],
+  },
+  {
+    id: 'bought', label: 'Nowa rzecz', example: 'kupiłem nowy komputer',
+    match: /\b(kupil(em|am)|dostal(em|am)) (sobie |dzis |dzisiaj )?(now\w+ )?(komputer|komp|laptop|telefon|konsol\w*|=?ps5|myszk\w*|klawiatur\w*|sluchawk\w*|monitor|gr[ae]|rower|karte graficzna)\w*\b/,
+    replies: ['O, gratulacje! Co to za model? 👀', 'Fajnie! Co odpalasz jako pierwsze? 🎮', 'Ładnie. Niech długo służy 🙌'],
+  },
+  {
+    id: 'plans', label: 'Plany', example: 'jakie masz plany na weekend?',
+    match: /\b(masz|jakie masz|macie) (jakies )?plany\b|\bco robisz (w weekend|jutro|wieczorem)\b/,
+    replies: ['Siedzę tu i pilnuję czatu, więc nudno nie będzie 😄 A u ciebie?', 'Żadnych, jestem botem. Opowiedz swoje 👂', 'Czat, czat i trochę czatu. A ty gdzieś się wybierasz?'],
   },
   // Short replies to what Klubiś just said. Whole message only, so a sentence never lands here.
   {
@@ -460,7 +534,7 @@ export const KLUBIS_SKILLS = [
   },
   {
     id: 'who', label: 'Kim jest', example: 'Klubiś, kim jesteś?',
-    match: /\b(kim|czym) (ty )?jestes\b|\bo sobie\b|\bco (ty )?za (jeden|bot)\b|\bjestes (botem|bot|czlowiekiem|ai|robotem|prawdziwy|zywy|chatgpt)\b|\bsztuczn\w* inteligencj\w*\b|\bchat ?gpt\b|^bot$/,
+    match: /\b(kim|czym) (ty )?jestes\b|\bo sobie\b|\bco (ty )?za (jeden|bot)\b|\bjestes (botem|bot|czlowiekiem|ai|robotem|prawdziwy|zywy|chatgpt)\b|\bsztuczn\w* inteligencj\w*\b|\bchat(em)? ?gpt\b|\bjestes (sztuczna|chatem|maszyna)\b|^bot$/,
     replies: [
       'Jestem Klubiś, bot tego serwera. Dopiero uczę się pisać, więc wyrozumiałości 😅',
       'Klubiś, do usług! Pilnuję porządku, liczę kasę i czasem pogadam.',
@@ -738,7 +812,7 @@ export const KLUBIS_SKILLS = [
       'Masz niezłą pewność siebie, {user}. Doceniam 😎',
       'Daj mi najpierw powód. Dobre zachowanie się liczy 😇',
       'Moderatorem zostaje się przez bycie miłym, nie przez proszenie bota 🛡️',
-      'Boosterzy mają bonus do kasy i XP: `/booster info` 💎',
+      'Boosterzy mają bonus do kasy i XP, a kolor nicku zmieniają przez `/kolor` 💎',
     ],
   },
   {
@@ -757,8 +831,8 @@ export const KLUBIS_SKILLS = [
     id: 'help', label: 'Pomoc', example: 'Klubiś, pomóż', important: true,
     match: /^(pomocy|pomoc|help|pomoz|pomoz mi|pomocy prosze)$|\bjakie (sa |masz |tu )?(komendy|polecenia)\b|\bco (moge|mozna) (tu |tutaj )?(robic|zrobic)\b|^(a |no )?co (ty )?(umiesz|potrafisz)( robic| zrobic)?$|\bjak (uzywac|korzystac z|uzyc) (bota|ciebie|klubisia|komend)\b|\bco (sie )?(tu |tutaj )(sie )?robi\b|\bjak (tu )?zaczac\b|\bjestem (tu |tutaj )?(nowy|nowa)( tu| tutaj| na serwerze)?$|\bpierwszy raz (tu|tutaj|na serwerze|jestem)\b/,
     replies: [
-      'Wszystkie komendy pokaże `/komendy` 📋',
-      'Spokojnie, jestem! Zacznij od `/komendy` albo zapytaj kogoś na czacie 🙋',
+      'Wszystkie komendy pokaże `/pomoc` 📋',
+      'Spokojnie, jestem! Zacznij od `/pomoc` albo zapytaj kogoś na czacie 🙋',
       'Na serwerze możesz zarabiać (`/work`), grać (`/wordle`) i zbierać karty (`/paczka`) 🎮',
       'Sprawa do ekipy? Otwórz ticket na kanale z ticketami 🎫',
       'Mogę podpowiedzieć: `/daily`, potem `/misje`. Reszta sama wyjdzie 🗺️',
@@ -907,7 +981,7 @@ export const KLUBIS_SKILLS = [
       'Serwer stoi, czat działa, ja pilnuję 🛡️',
       'Zaproś znajomych, im nas więcej, tym lepiej. Liczbę zaproszeń pokaże `/zaproszenia` 📨',
       'Serwer to dom. Zielony, z oczami 🏠',
-      'Co tu można robić, pokaże `/komendy` 📋',
+      'Co tu można robić, pokaże `/pomoc` 📋',
     ],
   },
   {
@@ -932,9 +1006,8 @@ export const KLUBIS_SKILLS = [
     id: 'serverBoost', label: 'Boost', example: 'co daje boost?', broad: 'topic', important: true,
     match: /\b(boost\w*)\b/,
     replies: [
-      'Nagrody za boost: `/booster info` 💎',
-      'Boost serwera to kasa, paczka i więcej XP 💎',
-      'Potki x2 to co innego: `/boosty` ⚡',
+      'Za boost: 1.3x zarobków i XP, więcej z `/collect` i własny kolor nicku 💎',
+      'Boost serwera daje więcej klub coinsów, więcej XP i strefę Wspierających 💎',
     ],
   },
   {
@@ -1168,7 +1241,7 @@ export const KLUBIS_SKILLS = [
   },
   {
     id: 'facts', label: 'Ciekawostki', example: 'Klubiś, powiedz coś ciekawego',
-    match: /\bciekawostk\w*\b|\bcos ciekawego\b|\b(powiedz|opowiedz|napisz) (mi )?cos\b(?! smiesznego| milego)|\bgadaj\b|\bcokolwiek\b/,
+    match: /\bciekawostk\w*\b|\bcos ciekawego\b|\b(powiedz|opowiedz|napisz) (mi )?cos\b(?! smiesznego| milego)|\bgadaj\b|\bcokolwiek\b|\bcos (mi )?(napisz|powiedz|opowiedz)\b|^(no |ej |to |a )?(odpisz|odezwij sie|napisz)( mi| cos| do mnie)?$/,
     replies: [
       'Creeper powstał przez błąd: Notch pomylił wymiary modelu świni 🐷',
       'Dźwięki Ghasta to głos kota muzyka C418 🐱',
@@ -1270,7 +1343,7 @@ export const KLUBIS_SKILLS = [
   },
   {
     id: 'shush', label: 'Cicho', example: 'zamknij się',
-    match: /\b(zamknij sie|cicho|cisza|ucisz sie|nie gadaj|spadaj|odejdz|idz stad|wylacz sie|stfu)\b/,
+    match: /\b(zamknij sie|cicho|cisza|ucisz sie|nie gadaj|spadaj|odejdz|idz stad|wylacz sie|stfu|odwal sie|wal sie|zjezdzaj|(s|wy)pierdalaj|pierdol sie|jebaj sie)\b/,
     replies: [
       'Dobra, już milczę. Przez 5 sekund 🤐',
       'Też cię miło widzieć 😅',
@@ -1618,7 +1691,7 @@ export const KLUBIS_SKILLS = [
       'Ostrożnie. I nie kop pod sobą ⛏️',
       'Nie wiem, ale kibicuję 📣',
       'Zapytaj na czacie, ktoś na pewno to robił 🙋',
-      'Komendy pokaże `/komendy`, może tam coś będzie 📋',
+      'Komendy pokaże `/pomoc`, może tam coś będzie 📋',
       'Bardzo prosto: najpierw źle, potem coraz lepiej 😄',
       'Mam na to sposób. Niestety nie mam rąk 🥲',
       'Jak Pikczu w filmie: z dużą pewnością siebie 🎬',
@@ -1671,7 +1744,7 @@ export const KLUBIS_SKILLS = [
 const YT = '<https://youtube.com/@Pikczu77>';
 const EARN = [
   'Najprościej: `/work` co godzinę i `/collect` raz dziennie 💚',
-  'Idź do `/work`, odbierz `/collect`, a potem weź `/wyzwanie`. Wszystko o zarabianiu pokaże `/komendy` 📖',
+  'Idź do `/work`, odbierz `/collect`, a potem weź `/wyzwanie`. Wszystko o zarabianiu pokaże `/pomoc` 📖',
 ];
 const LEVEL = [
   'Pisz na czacie i siedź na kanałach głosowych, XP leci samo ⭐ Swój poziom sprawdzisz w `/poziom`.',
@@ -1710,8 +1783,8 @@ export const KLUBIS_STARTER = [
   { trigger: 'jak puścić muzykę', mode: 'contains', responses: ['Wejdź na kanał głosowy i wpisz `/play` z nazwą piosenki albo linkiem 🎵'] },
   { trigger: 'jak założyć ticket', mode: 'contains', responses: TICKET },
   { trigger: 'jak napisać do adminów', mode: 'contains', responses: TICKET },
-  { trigger: 'jakie są komendy', mode: 'contains', responses: ['Wszystkie komendy pokaże `/komendy` 📋'] },
-  { trigger: 'lista komend', mode: 'contains', responses: ['Wszystkie komendy pokaże `/komendy` 📋'] },
+  { trigger: 'jakie są komendy', mode: 'contains', responses: ['Wszystkie komendy pokaże `/pomoc` 📋'] },
+  { trigger: 'lista komend', mode: 'contains', responses: ['Wszystkie komendy pokaże `/pomoc` 📋'] },
   { trigger: 'gdzie regulamin', mode: 'contains', responses: ['Regulamin jest na kanale z zasadami 📜 Przeczytaj go, zanim coś napiszesz!'] },
   { trigger: 'kiedy event', mode: 'contains', responses: ['O każdym evencie piszemy na kanale z eventami. Weź rolę Ping Eventy, a nic nie przegapisz ⭐'] },
   { trigger: 'co daje boost', mode: 'contains', responses: ['1.3x zarobków i XP, więcej z `/collect`, własny nick i kolor oraz strefa Wspierających i Boosterów 🔮'] },

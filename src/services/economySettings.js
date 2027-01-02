@@ -71,8 +71,8 @@ export const ECONOMY_DEFAULTS = Object.freeze({
   income: { roles: [], bonuses: [], autoRoleId: null, earnings: [] },
   // The club economy is on: /work pays at once instead of job contracts (services/club/clubWork.js), see also isClubEconomy.
   workCode: false,
-  // /shop (services/club/clubShop.js): roles { business, rich, advisor }; colorBelow = nick colours go right under this role.
-  clubShop: { roles: {}, colorBelow: null, colorRoles: [] },
+  // /shop (services/club/clubShop.js): roles { business, rich, advisor }; colorRoles = ranks with a free nick colour.
+  clubShop: { roles: {}, colorRoles: [] },
   // Missions (services/progress.js): off = no daily/weekly missions; rewardPercent scales their rewards.
   missions: { enabled: true, rewardPercent: 100 },
   // /przypomnienia (services/reminders.js): off = no reminder DMs on this server.

@@ -23,6 +23,7 @@ import { loadCommands } from '../src/handlers/loaders/commandLoader.js';
 import {
   MEMBER_GAP_MS, callsKlubis, choiceOf, findSkill, fold, forgetKlubisMember, getKlubisSettings, handleKlubisMessage, likeOf, quoteOf, saveKlubisSettings,
 } from '../src/services/klubis.js';
+import { mentionsRetired } from '../src/config/commands/clubEconomy.js';
 import { getFromDb } from '../src/utils/database.js';
 import { handleTagMessage, setResponders } from '../src/services/tagService.js';
 
@@ -698,11 +699,12 @@ test('knowledge: Minecraft, Club SMP, Pikczu and general questions, in any word 
     ['stolica francji', /Paryż/], ['jaka jest stolica Ukrainy?', /Kijów/], ['ile jest planet?', /8 planet/], ['kiedy była bitwa pod grunwaldem', /1410/], ['najwyższa góra świata', /Everest/], ['najwyższy szczyt polski', /Rysy/],
     ['kim jest pikczu', /Dawid Sikora/], ['jak się naprawdę nazywa pikczu', /Dawid Sikora/], ['skąd jest pikczu', /Katowice/], ['w czym montuje pikczu', /Premiere/],
     ['co to miecz boga', /Miecz Boga/], ['jak zrobić czekan', /Czekan.*Sztabka/], ['jak zrobić rzadką skrzynkę', /Zwykła Skrzynka/], ['co to rzadka skrzynka', /Rzadka Skrzynka/],
-    ['co robi /napad', /wspólny skok/], ['jak działa rob', /80%/], ['co to sigma', /memów/], ['co to ram', /pamięć/],
+    ['ile obsydianu na portal', /10 bloków/], ['jak znaleźć netherite', /Prastary odłamek/], ['kto wynalazł żarówkę', /Edison/], ['jak jest pies po angielsku', /dog/], ['co to sigma', /memów/], ['co to ram', /pamięć/],
     ['jakiego kilofa na obsydian', /diamentow/i], ['ile bloków obsydianu na portal do netheru', /10/], ['kto napisał pana tadeusza', /Mickiewicz/],
   ];
   for (const [text, expected] of cases) assert.match(ask(text) ?? '', expected, text);
-  for (const text of ['mam miecz boga', 'gram w minecrafta', 'lubisz creepery?', 'kocham diamenty', 'wczoraj znalazłem diamenty', 'zabiłem smoka']) assert.equal(ask(text), null, text);
+  for (const text of ['co robi /napad', 'jak działa rob', 'co to daily']) assert.ok(!mentionsRetired(ask(text) ?? ''), `a command that is gone: ${text}`);
+  for (const text of ['minecraft czy roblox', 'kto lepszy messi czy ronaldo', 'mam miecz boga', 'gram w minecrafta', 'lubisz creepery?', 'kocham diamenty', 'wczoraj znalazłem diamenty', 'zabiłem smoka']) assert.equal(ask(text), null, text);
 });
 
 test('Club SMP data has no address, and no answer is too long for a message', () => {
@@ -937,7 +939,7 @@ test('server questions in many forms: boosts, channels, staff and warnings from 
   guild.premiumTier = 2;
   const answer = async (text) => (await say(message(guild, chat, member, `klubiś ${text}`)))?.content ?? '';
   const cases = [
-    ['co jest za boost', /^Za boost dostajesz: .*\+25% XP.*`\/booster info`/],
+    ['co jest za boost', /^Za boost dostajesz: .*\+25% XP.*💎/],
     ['jakie sa nagrody za boost', /^Za boost dostajesz/],
     ['oplaca sie boostowac', /^Za boost dostajesz/],
     ['jak zboostowac serwer', /„Boost serwera”/],
@@ -962,7 +964,7 @@ test('server questions in many forms: boosts, channels, staff and warnings from 
     ['jak szybko wbic poziom', /^XP leci/],
     ['kiedy giveaway', /żadnego konkursu/],
     ['kiedy nowy odcinek', /Daty nowego filmu nie znam/],
-    ['co umiesz', /`\/komendy`/],
+    ['co umiesz', /`\/pomoc`/],
     ['jestem nowy', new RegExp(`regulaminu na <#${rules.id}>`)],
     ['czy pikczu ma dziewczyne', /^Za Pikczu nie zgaduję/],
   ];
@@ -983,4 +985,18 @@ test('a topic answers with the line that fits the question', async () => {
     const reply = (await say(message(guild, chat, member, 'klubiś czy gielda sie oplaca?'), { random: () => 0.5 })).content;
     assert.match(reply, /gielda|Giełda/i, reply);
   }
+});
+
+test('from the live server, 2027-01-02: a pet or an innuendo by the talk, a verdict on someone, honest "I do not know"', async () => {
+  const { guild, chat, member } = setup('Pusia');
+  const ask = async (text) => (await say(message(guild, chat, member, `klubiś ${text}`))).content;
+  assert.ok(GRAMMAR.UNSURE.includes(await ask('pusia szeldis')));
+  assert.equal(touchyKind('moja kotka pusia'), null);
+  assert.equal(touchyKind('pusia', 'mam kota'), null);
+  assert.equal(touchyKind('pusia'), 'unsure');
+  assert.ok(lines('looks').includes(await ask('ładna cb?')));
+  assert.ok(lines('looks').includes(await ask('czyli ładna?')));
+  assert.ok(GRAMMAR.NOT_KNOWN.includes(await ask('ile waży kontener na śmieci')));
+  assert.ok(lines('sad').includes((await ask('mój pies zdechł')).replace('Ola', '{user}')));
+  for (const line of [...GRAMMAR.NOT_KNOWN, ...GRAMMAR.UNSURE]) assert.equal(findBannedWord(line, PRESET_WORDS, PRESET_ALLOWED_WORDS), null, line);
 });

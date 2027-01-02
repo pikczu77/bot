@@ -3,10 +3,12 @@
 // of a folded word. The entry that matches the most words wins.
 
 import { CAPITALS, FACTS, NAMED, RECIPES } from '../config/klubisKnowledge.js';
+import { DICTIONARY, MORE_FACTS, MORE_NAMED, MORE_RECIPES } from '../config/klubisFactsMore.js';
+import { mentionsRetired } from '../config/commands/clubEconomy.js';
 import { SMP_GROUPS, SMP_ITEMS, SMP_RECIPES } from '../config/klubisKnowledgeData.js';
 import { QUIZ_QUESTIONS } from '../config/quizQuestions.js';
 import { DAILY_TRIVIA } from '../config/chatPrompts.js';
-import { STOPWORDS } from '../config/klubisGrammar.js';
+import { STOPWORDS, WITH_ACCENTS } from '../config/klubisGrammar.js';
 import { fold, stemFits, wordStem } from './klubisBrain.js';
 
 const MAKE = 'craft|zrobi|stworz|przepis|wytworz|zbudowa|skraft|recept';
@@ -35,7 +37,10 @@ function stemsOf(name) {
   return fold(name).split(' ').filter((word) => word.length > 2 && !STOPWORDS.has(word)).map(wordStem);
 }
 
-const named = NAMED.map(([forms, text]) => ({
+// A line about a command that is gone is never said.
+const current = (list) => list.filter((entry) => !mentionsRetired(entry.at(-1)));
+
+const named = current([...NAMED, ...MORE_NAMED]).map(([forms, text]) => ({
   forms: forms.split('|').map((form) => form.trim().split(' ').map((word) => (word.startsWith('=') ? { exact: word.slice(1) } : { prefix: word }))),
   text,
 }));
@@ -43,9 +48,9 @@ const smpNamed = [...SMP_GROUPS, ...SMP_ITEMS].map((item) => ({ stems: stemsOf(i
 const smpRecipes = SMP_RECIPES.map((item) => ({ stems: stemsOf(item.name), text: item.text })).filter((item) => item.stems.length);
 
 const facts = [
-  ...FACTS.map(([words, text]) => ({ groups: groupsOf(words), text })),
+  ...current([...FACTS, ...MORE_FACTS]).map(([words, text]) => ({ groups: groupsOf(words), text })),
   ...CAPITALS.map(([country, name, capital]) => ({ groups: groupsOf(`stolic ${country}`), text: `Stolica ${name} to ${capital} 🌍` })),
-  ...RECIPES.map(([item, text]) => ({ groups: groupsOf(`${MAKE} ${item}`), text: `${text} 🛠️` })),
+  ...[...RECIPES, ...MORE_RECIPES].map(([item, text]) => ({ groups: groupsOf(`${MAKE} ${item}`), text: `${text} 🛠️` })),
 ];
 
 const quiz = [
@@ -56,11 +61,25 @@ const quiz = [
 const stemsFit = (stems, tokens) => stems.every((stem) => tokens.some((token) => altFits(stem, token)));
 const stemsLength = (stems) => stems.reduce((sum, stem) => sum + 10 + stem.prefix.length, 0);
 
+const ENGLISH = new Map(Object.entries(DICTIONARY).map(([polish, english]) => [english.toLowerCase(), polish]));
+/** "Jak jest pies po angielsku", "co znaczy dog": one word of the dictionary, or null. */
+function dictionaryAnswer(tokens, text) {
+  if (/\bpo angielsku\b/.test(text)) {
+    const word = tokens.find((token) => DICTIONARY[token]);
+    return word ? `Po angielsku to „${DICTIONARY[word]}” 🇬🇧` : null;
+  }
+  if (!/\b(co (to )?(znaczy|oznacza)|po polsku)\b/.test(text)) return null;
+  const word = tokens.find((token) => ENGLISH.has(token) && !DICTIONARY[token]);
+  return word ? `„${word}” to po polsku ${WITH_ACCENTS[ENGLISH.get(word)] ?? ENGLISH.get(word)} 🇵🇱` : null;
+}
+
 /**
  * The answer in Klubiś's knowledge, or null. `parsed` = parseSentence: a sentence about the member ("mam miecz boga") asks nothing,
  * and a question to Klubiś about itself ("lubisz creepery?") is not a question about creepers.
  */
 export function knowledgeAnswer(text, parsed) {
+  // "Minecraft czy Roblox", "kto lepszy, Messi czy Ronaldo": something to pick from, not a question what it is.
+  if (/\b(lepsz|gorsz|fajniejsz|wol|wybierz)\w*\b.* czy /.test(text) || /^(?!(a |no )?(czy|co|jak|kto|gdzie|kiedy|ile|czemu|dlaczego)\b)\S+( \S+)? czy \S+( \S+)?$/.test(text)) return null;
   const asks = parsed.question || parsed.asks || parsed.qSkill;
   const asksWhat = ASKS_WHAT.test(text);
   if (parsed.person === 'me' && !asks) return null;
@@ -69,6 +88,8 @@ export function knowledgeAnswer(text, parsed) {
   if (!asks && !asksWhat && !short) return null;
 
   const tokens = text.split(' ').filter(Boolean);
+  const translated = dictionaryAnswer(tokens, text);
+  if (translated) return translated;
   let best = null;
   const offer = (score, answer) => { if (score > (best?.score ?? 0)) best = { score, answer }; };
 
